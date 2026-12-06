@@ -56,5 +56,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh workflow run tablero.yml
+          gh workflow run tablero.yml --repo MATIVTA/PAES-X
           echo "Se disparó la actualización del tablero por cambios en events.json"
