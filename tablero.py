@@ -183,7 +183,7 @@ def texto_links(lista, hoy_):
         if f < hoy_ or not ev.get("link"):
             continue
         t = titulo_limpio(ev["titulo"]).replace("[", "(").replace("]", ")")
-        lineas.append(f"`{f.day:02d} {MESES[f.month - 1]}` [{t}]({ev['link']})")
+        lineas.append(f"`{f.day:02d} {MESES[f.month - 1]}` [{t}]({ev.get('link_inscripcion') or ev['link']})")
     out, total = [], 0
     for l in lineas:
         if total + len(l) + 1 > MAX_TEXTO:
@@ -214,7 +214,7 @@ def armar(lista, h):
         inner.append({"type": 12, "items": [{"media": {"url": "attachment://" + n}}]})
         if f >= h and ev.get("link"):
             etiqueta = ("Inscribirme · " + c["titulo"])[:80]
-            inner.append({"type": 1, "components": [{"type": 2, "style": 5, "label": etiqueta, "url": ev["link"]}]})
+            inner.append({"type": 1, "components": [{"type": 2, "style": 5, "label": etiqueta, "url": ev.get("link_inscripcion") or ev["link"]}]})
     cab = (f"# 📅 Tablero de ensayos PAES {h.year}\n-# Se actualiza solo cada día · verde próximo · naranja esta semana"
            f" · dorado hoy · gris rendido · revisado {h.day} {MESES[h.month - 1]}")
     if sobran > 0:
