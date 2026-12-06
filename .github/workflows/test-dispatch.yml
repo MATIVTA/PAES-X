@@ -1,0 +1,16 @@
+name: Test dispatch (borrar)
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  actions: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Probar disparo del tablero
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run tablero.yml && echo "dispatch OK"
