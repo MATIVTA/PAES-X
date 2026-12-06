@@ -2,30 +2,37 @@
 """
 Scraper de páginas de ensayos/eventos universitarios
 -------------------------------------------------------
-Revisa cada página de PAGINAS_A_VIGILAR (más las que encuentra el
-descubridor) y publica el próximo ensayo/evento con su fecha en events.json,
+Revisa cada página de PAGINAS_A_VIGILAR (más las descubiertas por sitemaps)
+y publica en events.json TODOS los ensayos con fecha futura que encuentre,
 TODO automático: no hace falta que nadie revise ni confirme nada a mano.
 
-Cómo decide:
+Reglas:
 - Lee fechas en varios formatos ("5 de septiembre", "5 sep", "05/09/2026",
-  rangos "5 al 7 de septiembre", con o sin año).
-- Si la página es claramente de un ensayo (título o URL lo dicen), considera
-  TODAS sus fechas; si no, solo las cercanas a la palabra "ensayo".
-- Si encuentra varias fechas, elige la más confiable: la que el texto enmarca
-  como fecha del evento ("se realizará", "se rinde") y, entre esas, la más
-  próxima al presente. Sin ambigüedad pendiente: siempre se publica algo con
-  fecha, o nada.
-- Si la única fecha es en realidad un PLAZO de inscripción ("inscríbete hasta
-  el X"), la publica como evento de inscripción/cierre de plazo (que es lo que
-  la página anuncia), NO como la fecha del ensayo.
-- Si una página no tiene ninguna fecha clara, simplemente no se publica: es
-  preferible no avisar a avisar con la fecha equivocada (o pedir una revisión
-  manual que nadie tiene tiempo de hacer).
-- Si una página cambia su fecha, se reemplaza el evento viejo automáticamente.
+  listas "25, 26 y 27 de noviembre", rangos "5 al 7 de septiembre", con o sin
+  año). En una página de ensayo, CADA fecha futura se publica como su propio
+  evento (una U que hace 3 ensayos al año genera 3 eventos).
+- Los rangos cortos (7 días o menos, "25 al 27 de noviembre") se publican día
+  por día; un rango largo (vigencia de un formulario) solo aporta su inicio.
+  Una fecha numérica marcada como "fecha término" NO es un evento: se omite.
+- Si la única fecha es un PLAZO de inscripción ("inscríbete hasta el X"), se
+  publica como inscripción/cierre de plazo, NO como la fecha del ensayo.
+- Extrae la hora ("a las 9:30", "desde las 09:00", "09:00 hrs") cuando la
+  página la muestra, y el link de inscripción real (formulario) cuando existe.
+- Páginas con JS o con bloqueo anti-bot: reintenta con Chromium headless
+  (si está instalado) y luego con un lector público de páginas. Si ninguna
+  vía logra leer una fecha clara, no se publica nada de esa página.
+- Descubrimiento amplio: revisa los sitemaps de los dominios vigilados y
+  adopta páginas nuevas de ensayos (URL con "ensayo"/"simulacro") que tengan
+  una fecha futura verificable; las guarda en discovered_pages.json.
+- Si una página cambia la fecha de un ensayo futuro, reemplaza el evento
+  viejo. Los eventos ya pasados NUNCA se borran solos.
 
-No requiere librerías externas (solo stdlib). No abre Issues en GitHub.
+Sin fecha clara -> no se publica nada: preferible no avisar a avisar mal.
+No abre Issues en GitHub. Pruebas: SCRAPER_HOY=YYYY-MM-DD y
+SCRAPER_OFFLINE_DIR=<carpeta con <sha1(url)>.html>.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -33,7 +40,8 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import date, datetime
+import xml.etree.ElementTree as ET
+from datetime import date, datetime, timedelta
 
 try:
     from zoneinfo import ZoneInfo
@@ -43,8 +51,10 @@ except Exception:
 
 
 def hoy_santiago() -> date:
-    """Misma "hoy" que usa bot.py (hora de Chile), para que las comparaciones
-    de fecha sean consistentes con el país al que apuntan los eventos."""
+    """La "hoy" de Chile. SCRAPER_HOY la fija en pruebas (YYYY-MM-DD)."""
+    fija = os.environ.get("SCRAPER_HOY", "").strip()
+    if fija:
+        return date.fromisoformat(fija)
     try:
         if TZ:
             return datetime.now(TZ).date()
@@ -58,13 +68,14 @@ HEADERS_HTTP = {
     "User-Agent": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
         "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-    )
+    ),
+    "Accept-Language": "es-CL,es;q=0.9",
 }
 
 # Semillas curadas: instituciones que ya sabemos que hacen ensayos PAES
-# gratuitos, varias con sedes en más de una ciudad (así una sola página
-# cubre varias regiones). "titulo" es el nombre limpio que se usa en el
-# mensaje de Discord (sin fecha pegada, sin URLs).
+# gratuitos. "titulo" es el nombre limpio para Discord; "link_inscripcion"
+# (opcional) es el formulario/portal real de inscripción cuando la página
+# informativa no lo enlaza.
 PAGINAS_A_VIGILAR = [
     {"nombre": "Santo Tomás - Ensayo PAES", "titulo": "Ensayo PAES Santo Tomás",
      "url": "https://ensayo.santotomas.cl/", "tipo": "ensayo"},
@@ -73,30 +84,24 @@ PAGINAS_A_VIGILAR = [
     {"nombre": "U. Autónoma - Ensayo PAES", "titulo": "Ensayo PAES Universidad Autónoma",
      "url": "https://admision.uautonoma.cl/ensayo-paes-gratuito/", "tipo": "ensayo"},
     {"nombre": "USM - Ensayo PAES", "titulo": "Ensayo PAES USM",
-     "url": "https://usm.cl/eventos/ensayo-paes/", "tipo": "ensayo"},
+     "url": "https://usm.cl/eventos/ensayo-paes/", "tipo": "ensayo",
+     "link_inscripcion": "https://ensayo.usm.cl"},
     {"nombre": "UAH - Ven y conócenos", "titulo": "UAH — Actividades para postulantes",
      "url": "https://admision.uahurtado.cl/ven-y-conocenos/", "tipo": "generico"},
-    # Cubre Santiago, Concepción, Valdivia y Puerto Montt en una sola página.
     {"nombre": "U. San Sebastián - Ensayo PAES presencial", "titulo": "Ensayo PAES Universidad San Sebastián",
      "url": "https://preuniversitario.uss.cl/ensayo-presencial", "tipo": "ensayo"},
     {"nombre": "U. San Sebastián - Ensayo PAES online", "titulo": "Ensayo PAES online Universidad San Sebastián",
      "url": "https://preuniversitario.uss.cl/ensayo-online", "tipo": "ensayo"},
-    # UNAB + Preuniversitario Pedro de Valdivia: cubre Santiago, Viña del Mar y Concepción.
     {"nombre": "UNAB + PDV - Ensayo Masivo PAES", "titulo": "Ensayo Masivo PAES UNAB + PDV",
      "url": "https://explora.unab.cl/ensayo-masivo-paes-unab-pdv-2026-inscribete-aqui-y-preparate-con-un-ensayo-presencial-y-gratuito/", "tipo": "ensayo"},
+    {"nombre": "UdeC - Ensayo PAES", "titulo": "Ensayo PAES UdeC",
+     "url": "https://admision.udec.cl/ensayo-paes-udec/", "tipo": "ensayo"},
+    {"nombre": "UDP - Ensayo PAES", "titulo": "Ensayo PAES UDP",
+     "url": "https://admision.udp.cl/preparate-y-simula-con-el-ensayo-paes-udp-2026/", "tipo": "ensayo"},
 ]
 
-# Archivo donde se guardan páginas extra a vigilar, además de las semillas de
-# arriba (lo dejaron versiones anteriores del bot que buscaban páginas nuevas).
-# Si no existe todavía, simplemente se ignora.
 PAGINAS_DESCUBIERTAS_FILE = os.environ.get("PAGINAS_DESCUBIERTAS_FILE", "discovered_pages.json")
 
-
-# Filtro de contenido: títulos que indican un recurso o contenido (PDF,
-# banco de preguntas, ranking, blog de resúmenes, comunidad, tienda) en vez
-# de un evento con fecha y lugar. Sin esto, la página de una noticia, un foro
-# o una tienda terminaba convertida en "evento pendiente" y publicada en
-# Discord como si fuera un ensayo con fecha por confirmar.
 PALABRAS_NO_EVENTO = (
     "descargable", "descargar", "pdf", "banco de preguntas",
     "simulador online", "simulacros en línea", "simulacros en linea",
@@ -105,9 +110,10 @@ PALABRAS_NO_EVENTO = (
     "material imprescindible", "resumen", "resúmenes", "resumenes",
     "libro", "libros", "comunidad", "foro",
 )
-# Dominios de tiendas/comunidades/portales de resúmenes que jamás son un
-# evento con fecha: sus páginas no deben convertirse en avisos de Discord.
 DOMINIOS_NO_EVENTO = ("skool.com", "psulibros.com", "librospaes.com")
+# Páginas agregadoras (archivos de etiqueta/categoría): mezclan fechas de
+# muchos posts y no son un evento.
+PATRONES_URL_ARCHIVO = ("/tag/", "/tags/", "/category/", "/categoria/", "/author/", "/page/")
 
 
 def dominio_de(url: str) -> str:
@@ -119,8 +125,6 @@ def dominio_de(url: str) -> str:
 
 
 def es_contenido_no_evento(titulo: str, url: str = "") -> bool:
-    """True si el título/URL apuntan a un recurso o contenido (PDF, ranking,
-    tienda, comunidad, blog) y NO a un evento con fecha y lugar."""
     titulo_low = (titulo or "").lower()
     if any(p in titulo_low for p in PALABRAS_NO_EVENTO):
         return True
@@ -128,15 +132,15 @@ def es_contenido_no_evento(titulo: str, url: str = "") -> bool:
         dominio = dominio_de(url)
         if any(dom in dominio for dom in DOMINIOS_NO_EVENTO):
             return True
+        path = urllib.parse.urlparse(url).path.lower()
+        if any(pat in path for pat in PATRONES_URL_ARCHIVO):
+            return True
     return False
 
 
 def cargar_paginas_a_revisar() -> list:
-    """Semillas curadas + páginas nuevas encontradas por scripts/descubridor.py,
-    sin duplicar URLs ni dominios. Cuando hay varias páginas del MISMO dominio
-    (la landing, la subpágina de inscripción y una noticia, todas de la misma
-    universidad), solo se usa la primera -- evita mandar varios avisos por el
-    mismo ensayo, y evita colar noticias."""
+    """Semillas curadas + páginas descubiertas (sitemaps), sin duplicar URLs
+    ni dominios (una página por dominio, la primera)."""
     paginas = list(PAGINAS_A_VIGILAR)
     urls_ya_incluidas = {p["url"] for p in paginas}
     dominios_ya_incluidos = {dominio_de(p["url"]) for p in paginas}
@@ -151,12 +155,12 @@ def cargar_paginas_a_revisar() -> list:
             titulo_d = d.get("titulo") or ""
             url_d = d.get("url") or ""
             if es_contenido_no_evento(titulo_d, url_d):
-                continue  # recurso/de contenido, no un evento con fecha
+                continue
             if not url_d or url_d in urls_ya_incluidas:
                 continue
             dominio = dominio_de(url_d)
             if dominio in dominios_ya_incluidos:
-                continue  # ya hay otra página de este mismo dominio en la lista
+                continue
             paginas.append({
                 "nombre": titulo_d or url_d,
                 "titulo": titulo_d or url_d,
@@ -171,9 +175,6 @@ def cargar_paginas_a_revisar() -> list:
 
 # ---------- Extracción de fechas ----------
 
-# Meses completos y abreviados (es lo que escriben las universidades: "5 de
-# septiembre" o "5 sep"). Se busca el nombre más largo primero para que
-# "septiembre" no se corte como "sep".
 MESES = {
     "enero": 1, "ene": 1,
     "febrero": 2, "feb": 2,
@@ -189,8 +190,14 @@ MESES = {
     "diciembre": 12, "dic": 12,
 }
 _RE_MESES = "|".join(sorted(MESES, key=len, reverse=True))
+# Rango "5 al 7 de septiembre" (también "5 a 7 de septiembre").
 RE_FECHA_RANGO = re.compile(
-    r"\b(\d{1,2})\s+(?:al|a|y\s+el)\s+\d{1,2}\s+(?:de\s+)?(" + _RE_MESES + r")(?:\s+(?:de\s+)?(\d{4}))?\b",
+    r"\b(\d{1,2})\s+(?:al|a)\s+(\d{1,2})\s+(?:de\s+)?(" + _RE_MESES + r")(?:\s+(?:de\s+)?(\d{4}))?\b",
+    re.IGNORECASE,
+)
+# Lista "25, 26 y 27 de noviembre" / "26 y 27 de septiembre".
+RE_FECHA_LISTA = re.compile(
+    r"\b((?:\d{1,2}\s*,\s*)*\d{1,2})\s*y\s*(\d{1,2})\s+(?:de\s+)?(" + _RE_MESES + r")(?:\s+(?:de\s+)?(\d{4}))?\b",
     re.IGNORECASE,
 )
 RE_FECHA_TEXTO = re.compile(
@@ -198,10 +205,18 @@ RE_FECHA_TEXTO = re.compile(
     re.IGNORECASE,
 )
 RE_FECHA_NUM = re.compile(r"\b(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b")
+# "Fecha término: 17/10/2026" marca el fin de la vigencia de un formulario,
+# NO un evento. Si la fecha numérica viene precedida por "término"/"tÃ©rmino"
+# se descarta (las fechas reales del evento aparecen además en texto).
+RE_NUM_TERMINO = re.compile(r"(?:t[eé]rmino|termino|hasta)\s*[:.]?\s*$", re.IGNORECASE)
 RE_TAG = re.compile(r"<[^>]+>")
+
+RE_ETIQUETA_METADATO = re.compile(
+    r"(?:^|[\s>])(fecha|publicado|actualizado|publicaci[oó]n)\s*[:.]?\s*$", re.IGNORECASE)
 
 PALABRAS_CLAVE = ("ensayo", "simulacro")
 VENTANA_CONTEXTO = 150
+MAX_DIAS_RANGO = 7  # rangos más largos son vigencias de formulario, no eventos
 
 
 def _tiene_palabra_clave(texto: str) -> bool:
@@ -210,13 +225,9 @@ def _tiene_palabra_clave(texto: str) -> bool:
 
 
 def inferir_anio(mes: int, dia: int, hoy: date):
-    """Si la fecha (sin año explícito en el texto) todavía no ocurre este
-    año, se usa el año actual. Si ya pasó este año, se descarta -- lo más
-    probable es que sea una fecha vieja que quedó en la página (un ensayo
-    que ya se hizo), NO un anuncio para el año siguiente. Adivinar "debe
-    ser el próximo año" es lo que generaba fechas fantasma tipo 2027 a
-    partir de anuncios de ensayos que ya pasaron. Devuelve None si se debe
-    descartar."""
+    """Sin año explícito: se usa el año actual si la fecha aún no pasa; si ya
+    pasó, se descarta (evita fechas fantasma del próximo año a partir de
+    anuncios viejos)."""
     try:
         f = date(hoy.year, mes, dia)
     except ValueError:
@@ -240,29 +251,23 @@ RE_FECHA_DEL_EVENTO = re.compile(
     r"fecha del ensayo|fecha\s+de\s+rendici[oó]n)\b",
     re.IGNORECASE,
 )
-# Para decidir el tipo cuando la única fecha es un plazo: si dice "cierra",
-# "vence", "límite" o "tope" es un cierre de plazo; si no, una inscripción.
 RE_TIPO_CIERRE = re.compile(r"\b(cierra|vence|fecha\s+l[ií]mite|tope)\b", re.IGNORECASE)
 
 
 def contexto_sugiere_plazo(texto: str, ini: int, fin: int) -> bool:
-    """True si la fecha viene enmarcada como un PLAZO/FECHA LÍMITE (ej.
-    "inscríbete hasta el 5 de septiembre") y no como la fecha del ensayo."""
     ventana = texto[max(0, ini - 30): fin + 20]
     if not RE_PLAZO_INSCRIPCION.search(ventana):
         return False
     if RE_FECHA_DEL_EVENTO.search(ventana):
-        return False  # la página también dice/insinúa que ESE día es el evento
+        return False
     return True
 
 
 def extraer_fechas_candidatas(texto: str, titulo: str = "", url: str = "",
                               hoy: date = None) -> list:
     """Todas las fechas FUTURAS mencionadas en la página. Si la página es de
-    un ensayo (el título o la URL contienen "ensayo"/"simulacro"), TODAS sus
-    fechas cuentan (no se filtran por proximidad a la palabra clave), porque
-    la página puede mencionar "ensayo" muy lejos de la fecha. Devuelve una
-    lista de (fecha, contexto, ini, fin) ordenada."""
+    un ensayo (título o URL lo dicen), TODAS sus fechas cuentan. Devuelve
+    (fecha, contexto, ini, fin) ordenado por fecha."""
     hoy = hoy or date.today()
     texto_lower = texto.lower()
     es_pagina_ensayo = _tiene_palabra_clave(titulo) or _tiene_palabra_clave(url)
@@ -271,21 +276,51 @@ def extraer_fechas_candidatas(texto: str, titulo: str = "", url: str = "",
     def _agregar(f: date, ini: int, fin: int) -> None:
         if f < hoy:
             return
+        if RE_ETIQUETA_METADATO.search(texto[max(0, ini - 30): ini]):
+            return  # "Fecha 30 de sep..." = metadato del artículo, no el ensayo
         candidatas.setdefault(
             f, (texto[max(0, ini - 40): fin + 40].strip(), ini, fin)
         )
 
-    # Rangos primero: "5 al 7 de septiembre" -> se usa el día de inicio (5).
+    # Listas primero: "25, 26 y 27 de noviembre" -> cada día.
+    for m in RE_FECHA_LISTA.finditer(texto):
+        dias = [int(d) for d in re.findall(r"\d{1,2}", m.group(1))] + [int(m.group(2))]
+        mes = MESES[m.group(3).lower()]
+        anio = int(m.group(4)) if m.group(4) else inferir_anio(mes, dias[-1], hoy)
+        if anio is None:
+            continue
+        for dia in dias[:8]:
+            try:
+                _agregar(date(anio, mes, dia), m.start(), m.end())
+            except ValueError:
+                continue
+
+    # Rangos: "5 al 7 de septiembre" -> cada día si el rango es corto (un
+    # evento de varias jornadas); si es largo (vigencia de formulario), solo
+    # el día de inicio.
     for m in RE_FECHA_RANGO.finditer(texto):
-        dia = int(m.group(1))
-        mes = MESES[m.group(2).lower()]
-        anio = int(m.group(3)) if m.group(3) else inferir_anio(mes, dia, hoy)
+        dia1, dia2 = int(m.group(1)), int(m.group(2))
+        mes = MESES[m.group(3).lower()]
+        anio = int(m.group(4)) if m.group(4) else inferir_anio(mes, dia1, hoy)
         if anio is None:
             continue
         try:
-            _agregar(date(anio, mes, dia), m.start(), m.end())
+            f1 = date(anio, mes, dia1)
         except ValueError:
             continue
+        try:
+            f2 = date(anio, mes, dia2) if dia2 > dia1 else date(anio, mes + 1, dia2)
+        except ValueError:
+            try:
+                f2 = date(anio + 1, 1, dia2)
+            except ValueError:
+                f2 = f1
+        span = (f2 - f1).days
+        if 0 < span <= MAX_DIAS_RANGO:
+            for i in range(span + 1):
+                _agregar(f1 + timedelta(days=i), m.start(), m.end())
+        else:
+            _agregar(f1, m.start(), m.end())
 
     for m in RE_FECHA_TEXTO.finditer(texto):
         dia = int(m.group(1))
@@ -301,6 +336,10 @@ def extraer_fechas_candidatas(texto: str, titulo: str = "", url: str = "",
             _agregar(f, m.start(), m.end())
 
     for m in RE_FECHA_NUM.finditer(texto):
+        if RE_ETIQUETA_METADATO.search(texto[max(0, m.start() - 30): m.start()]):
+            continue  # "Fecha: 16/05/2026" = metadato; la fecha real va en texto
+        if RE_NUM_TERMINO.search(texto[max(0, m.start() - 30): m.start()]):
+            continue  # fin de vigencia de un formulario, no el evento
         dia, mes, anio = int(m.group(1)), int(m.group(2)), int(m.group(3))
         try:
             f = date(anio, mes, dia)
@@ -313,10 +352,8 @@ def extraer_fechas_candidatas(texto: str, titulo: str = "", url: str = "",
 
 
 def _elegir_candidata(candidatas: list, texto: str):
-    """De varias fechas candidatas elige la MÁS CONFIABLE, sin intervención
-    humana: 1) prefiere las que el texto enmarca como fecha del evento ("se
-    realizará", "se rinde"); 2) entre ellas, la más próxima al presente. Si
-    ninguna está enmarcada como fecha de evento, usa la más próxima futura."""
+    """Para páginas genéricas (una sola fecha): prefiere las enmarcadas como
+    fecha del evento y, entre ellas, la más próxima."""
     como_evento = [
         c for c in candidatas
         if not contexto_sugiere_plazo(texto, c[2], c[3])
@@ -325,37 +362,223 @@ def _elegir_candidata(candidatas: list, texto: str):
     return min(fuente, key=lambda c: c[0])
 
 
-# ---------- Descarga y limpieza ----------
+# ---------- Descarga (varias vías) y limpieza ----------
 
-def descargar_texto(url: str) -> str:
-    for url2 in _url_candidata(url):
-        try:
-            return _descargar_una(url2)
-        except (urllib.error.URLError, TimeoutError):
-            continue
-    raise urllib.error.URLError("todas las variantes fallaron")
+OFFLINE_DIR = os.environ.get("SCRAPER_OFFLINE_DIR", "").strip()
+MIN_TEXTO_UTIL = 400  # menos que esto suele ser una carcasa JS sin contenido
 
 
-def _url_candidata(url: str) -> list:
-    # La versión móvil de Facebook a veces entrega el texto del post sin pedir
-    # login; la de escritorio casi nunca. Para Instagram/X no hay atajo sin
-    # login: si no se puede leer, no se encuentra fecha y el scraper no
-    # publica nada (mejor que avisar con mala fecha).
-    if "facebook.com" in url and "m.facebook.com" not in url:
-        return [url.replace("www.facebook.com", "m.facebook.com")
-                    .replace("//facebook.com", "//m.facebook.com"),
-                url]
-    return [url]
-
-
-def _descargar_una(url: str) -> str:
-    req = urllib.request.Request(url, headers=HEADERS_HTTP)
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        crudo = resp.read().decode("utf-8", errors="replace")
+def _limpiar_html(crudo: str) -> str:
     crudo = re.sub(r"(?is)<(script|style).*?</\1>", "", crudo)
     texto = RE_TAG.sub(" ", crudo)
-    texto = re.sub(r"[ \t]+", " ", texto).strip()
-    return texto
+    return re.sub(r"[ \t]+", " ", texto).strip()
+
+
+def _parece_carcasa_js(texto: str, crudo: str) -> bool:
+    if len(texto) >= MIN_TEXTO_UTIL:
+        return False
+    pistas = ("loading", "bailout_to_client_side_rendering", "enable javascript",
+              "javascript is required", "__next_f", "id=\"root\"", "id=\"app\"")
+    base = (texto + " " + crudo[:3000]).lower()
+    return any(p in base for p in pistas) or len(texto) < 120
+
+
+def _descargar_stdlib(url: str):
+    req = urllib.request.Request(url, headers=HEADERS_HTTP)
+    with urllib.request.urlopen(req, timeout=25) as resp:
+        crudo = resp.read().decode("utf-8", errors="replace")
+    return _limpiar_html(crudo), crudo, False
+
+
+def _descargar_playwright(url: str):
+    """Chromium headless para páginas que son una carcasa JS (SPA). Solo se
+    usa si playwright está instalado (el workflow lo instala)."""
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        navegador = p.chromium.launch()
+        try:
+            ctx = navegador.new_context(user_agent=HEADERS_HTTP["User-Agent"], locale="es-CL")
+            pagina = ctx.new_page()
+            resp = pagina.goto(url, timeout=45000)
+            if resp is not None and resp.status >= 400:
+                raise urllib.error.URLError(f"HTTP {resp.status}")
+            pagina.wait_for_timeout(6000)
+            texto = pagina.inner_text("body")
+            crudo = pagina.content()
+        finally:
+            navegador.close()
+    return re.sub(r"[ \t]+", " ", texto).strip(), crudo, False
+
+
+def _descargar_lector(url: str):
+    """Lector público (r.jina.ai) como última vía para páginas que bloquean
+    el tráfico de datacenter (403). Devuelve Markdown."""
+    req = urllib.request.Request("https://r.jina.ai/" + url, headers=HEADERS_HTTP)
+    with urllib.request.urlopen(req, timeout=40) as resp:
+        md = resp.read().decode("utf-8", errors="replace")
+    md = re.sub(r"(?m)^\s*(Title:|URL Source:|Markdown Content:).*$", " ", md)
+    texto = re.sub(r"\[([^\]]*)\]\((https?://[^)]+)\)", r"\1", md)  # links md -> texto
+    texto = re.sub(r"[#*`>]+", " ", texto)
+    return re.sub(r"[ \t]+", " ", texto).strip(), md, True
+
+
+def descargar_pagina(url: str):
+    """Devuelve (texto_plano, crudo, es_markdown, via). Prueba en orden:
+    fixture local (pruebas), descarga directa, Chromium headless si la
+    página es una carcasa JS o falta, y lector público como última vía.
+    Lanza URLError si ninguna vía entrega texto útil."""
+    if OFFLINE_DIR:
+        clave = hashlib.sha1(url.encode()).hexdigest()
+        ruta = os.path.join(OFFLINE_DIR, clave + ".html")
+        if os.path.exists(ruta):
+            with open(ruta, "r", encoding="utf-8", errors="replace") as f:
+                crudo = f.read()
+            return _limpiar_html(crudo), crudo, False, "fixture"
+        raise urllib.error.URLError("sin fixture para esta URL (modo offline)")
+
+    errores = []
+    try:
+        texto, crudo, es_md = _descargar_stdlib(url)
+        if not _parece_carcasa_js(texto, crudo):
+            return texto, crudo, es_md, "directa"
+        errores.append("carcasa JS")
+    except Exception as e:  # URLError, TimeoutError, HTTP 403...
+        errores.append(str(e))
+        texto = ""
+
+    try:
+        texto, crudo, es_md = _descargar_playwright(url)
+        if not _parece_carcasa_js(texto, crudo):
+            return texto, crudo, es_md, "chromium"
+        errores.append("chromium: carcasa JS")
+    except Exception as e:
+        errores.append(f"chromium: {e}")
+
+    try:
+        texto, crudo, es_md = _descargar_lector(url)
+        if len(texto) >= 120:
+            return texto, crudo, es_md, "lector"
+        errores.append("lector: texto muy corto")
+    except Exception as e:
+        errores.append(f"lector: {e}")
+
+    raise urllib.error.URLError("sin texto útil (" + " | ".join(errores)[:200] + ")")
+
+
+# ---------- Hora y link de inscripción ----------
+
+# "a las 9:30", "desde las 09:00", "a partir de las 8:30".
+RE_HORA_FUERTE = re.compile(
+    r"(?:a\s+las|desde\s+las|a\s+partir\s+de\s+las)\s+(\d{1,2})[:.](\d{2})",
+    re.IGNORECASE,
+)
+# "09:00 hrs", "9:30 horas".
+RE_HORA_SIMPLE = re.compile(r"\b(\d{1,2})[:.](\d{2})\s*(?:hrs|horas)\b", re.IGNORECASE)
+
+
+RE_HORA_EXCLUIR = re.compile(
+    r"descarga|respuesta|clavijero|resultado|t[eé]rmino|termino|cierre|hasta|fin\b",
+    re.IGNORECASE,
+)
+
+
+def _horas_fuertes(texto: str) -> list:
+    """Horas "a las/desde las/a partir de las HH:MM" que NO se refieren a la
+    descarga de respuestas, resultados o cierre (eso no es la hora del
+    ensayo). Devuelve las horas como 'HH:MM'."""
+    out = []
+    for m in RE_HORA_FUERTE.finditer(texto):
+        alrededor = texto[max(0, m.start() - 60): m.end() + 60]
+        if RE_HORA_EXCLUIR.search(alrededor):
+            continue
+        out.append(f"{int(m.group(1)):02d}:{m.group(2)}")
+    return out
+
+
+def extraer_hora(texto: str, ini: int = None, fin: int = None) -> str:
+    """La hora del evento, solo cuando la página la muestra clara:
+    1) la más temprana "a las/desde las/a partir de las HH:MM" cerca de la
+       fecha (la apertura/acreditación es a la que hay que llegar);
+    2) igual, en toda la página;
+    3) una hora "HH:MM hrs" solo si es la ÚNICA distinta de la página
+       (varias = itinerario ambiguo -> sin hora, mejor que una mala)."""
+    if ini is not None:
+        candidatas = _horas_fuertes(texto[max(0, ini - 400): fin + 400])
+        if candidatas:
+            return min(candidatas)
+    candidatas = _horas_fuertes(texto)
+    if candidatas:
+        return min(candidatas)
+    distintas = {f"{int(a):02d}:{b}" for a, b in RE_HORA_SIMPLE.findall(texto)}
+    if len(distintas) == 1:
+        return distintas.pop()
+    return None
+
+
+DOMINIOS_FORMULARIO = (
+    "forms.cloud.microsoft", "forms.office.com", "forms.gle",
+    "docs.google.com/forms", "typeform.com", "jotform",
+    "salesforce-sites.com", "surveymonkey.com", "eventbrite",
+)
+RE_HREF_INSCRIPCION = re.compile(r"inscri|registr|postula|reserva|formulario", re.IGNORECASE)
+RE_ANCLA_HTML = re.compile(r'(?is)<a\b[^>]*href="([^"]+)"[^>]*>(.*?)</a>')
+
+
+def _enlaces_de(crudo: str, es_markdown: bool, url_base: str) -> list:
+    """(url, texto_del_enlace) desde HTML o Markdown, absolutos."""
+    enlaces = []
+    if es_markdown:
+        for texto_a, href in re.findall(r"\[([^\]]*)\]\((https?://[^)]+)\)", crudo):
+            enlaces.append((href.strip(), texto_a.strip()))
+    else:
+        for href, texto_a in RE_ANCLA_HTML.findall(crudo):
+            href = urllib.parse.urljoin(url_base, href.strip())
+            if href.startswith("http"):
+                enlaces.append((href, RE_TAG.sub(" ", texto_a).strip()))
+    return enlaces
+
+
+RE_LINK_EXCLUIR = re.compile(
+    r"admisi[oó]n directa|admision-directa|matr[ií]cula|carrera|simulador|"
+    r"postulacion|traspaso|gratuidad|beca", re.IGNORECASE)
+
+
+def elegir_link_inscripcion(crudo: str, es_markdown: bool, url: str):
+    """El link de inscripción real al ENSAYO: un enlace cuyo texto o URL dice
+    inscripción/registro/reserva (nunca un ancla de la misma página, nunca
+    postulación a carreras/admisión directa). Entre varios, prefiere un
+    formulario conocido."""
+    base = urllib.parse.urldefrag(url)[0].rstrip("/")
+    mejor_form, mejor_texto = None, None
+    for href, texto_a in _enlaces_de(crudo, es_markdown, url):
+        href_limpio = urllib.parse.urldefrag(href)[0]
+        if href_limpio.rstrip("/") == base:
+            continue  # ancla o variante de la misma página
+        if "wp-json" in href_limpio or "oembed" in href_limpio:
+            continue
+        conjunto = href_limpio + " " + texto_a
+        if RE_LINK_EXCLUIR.search(conjunto):
+            continue
+        if not (RE_HREF_INSCRIPCION.search(href_limpio) or RE_HREF_INSCRIPCION.search(texto_a)):
+            continue
+        if any(d in dominio_de(href_limpio) for d in DOMINIOS_FORMULARIO):
+            mejor_form = mejor_form or href_limpio
+        else:
+            mejor_texto = mejor_texto or href_limpio
+    return mejor_form or mejor_texto
+
+
+def detectar_modalidad(texto: str, ini: int, fin: int) -> str:
+    ventana = texto[max(0, ini - VENTANA_CONTEXTO): fin + VENTANA_CONTEXTO].lower()
+    tiene_presencial = "presencial" in ventana
+    tiene_online = "online" in ventana or "virtual" in ventana
+    if tiene_presencial and tiene_online:
+        return "Presencial y online"
+    if tiene_presencial:
+        return "Presencial"
+    if tiene_online:
+        return "Online"
+    return ""
 
 
 # ---------- events.json ----------
@@ -379,22 +602,6 @@ def slug(texto: str) -> str:
     return texto.strip("-")[:60]
 
 
-def detectar_modalidad(texto: str, ini: int, fin: int) -> str:
-    """Busca menciones de 'presencial' / 'online'/'virtual' cerca de la fecha
-    detectada. Si no hay nada claro, devuelve "" (y el mensaje simplemente no
-    muestra la fila de modalidad, en vez de un feo 'Por confirmar')."""
-    ventana = texto[max(0, ini - VENTANA_CONTEXTO): fin + VENTANA_CONTEXTO].lower()
-    tiene_presencial = "presencial" in ventana
-    tiene_online = "online" in ventana or "virtual" in ventana
-    if tiene_presencial and tiene_online:
-        return "Presencial y online"
-    if tiene_presencial:
-        return "Presencial"
-    if tiene_online:
-        return "Online"
-    return ""
-
-
 def evento_ya_existe(titulo_pagina: str, fecha: date, eventos: list) -> bool:
     clave = slug(titulo_pagina)
     for ev in eventos:
@@ -403,109 +610,237 @@ def evento_ya_existe(titulo_pagina: str, fecha: date, eventos: list) -> bool:
     return False
 
 
+# ---------- Descubrimiento amplio por sitemaps ----------
+
+# Dominios sin página de ensayo vigente hoy; si publican una, su sitemap la
+# delata y se adopta automáticamente (Cpech hoy no tiene página de ensayos).
+DOMINIOS_EXTRA_SITEMAP = ["https://www.cpech.cl/", "https://www.preupdv.cl/"]
+MAX_NUEVAS_POR_CORRIDA = 8
+RE_URL_ENSAYO = re.compile(r"ensayo|simulacro", re.IGNORECASE)
+RE_SUBSITEMA_UTIL = re.compile(r"post|page|event|news|noticia|agenda", re.IGNORECASE)
+
+
+def _urls_sitemap(url_sitemap: str, profundidad: int = 0) -> list:
+    """URLs <loc> de un sitemap; si es un índice, baja a los sub-sitemaps de
+    posts/páginas/eventos (máx. 6). Devuelve [] si no se puede leer."""
+    try:
+        req = urllib.request.Request(url_sitemap, headers=HEADERS_HTTP)
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            crudo = resp.read().decode("utf-8", errors="replace")
+    except Exception:
+        return []
+    locs = re.findall(r"<loc>\s*([^<]+?)\s*</loc>", crudo)
+    subs = [l for l in locs if l.lower().endswith(".xml")]
+    if not subs:
+        return [l for l in locs if l.startswith("http")]
+    urls = []
+    utiles = [s for s in subs if RE_SUBSITEMA_UTIL.search(s)][:6]
+    for sub in utiles:
+        urls.extend(_urls_sitemap(sub, profundidad + 1))
+    return urls
+
+
+def _titulo_de(crudo: str, es_markdown: bool, url: str) -> str:
+    if es_markdown:
+        m = re.search(r"(?m)^#\s+(.+)$", crudo)
+        if m:
+            return m.group(1).strip()
+    m = re.search(r"(?is)<title[^>]*>(.*?)</title>", crudo)
+    titulo = RE_TAG.sub(" ", m.group(1)).strip() if m else ""
+    titulo = re.split(r"\s+[|–—]\s+", titulo)[0].strip()
+    return titulo.replace("...", "").replace("…", "").strip(" |-") or url
+
+
+def descubrir_paginas_nuevas(paginas_conocidas: list, hoy: date) -> int:
+    """Revisa los sitemaps de los dominios vigilados (y DOMINIOS_EXTRA_SITEMAP)
+    y adopta páginas de ensayos aún no vigiladas que tengan una fecha futura
+    verificable en su propio contenido. Las guarda en discovered_pages.json.
+    Sin fecha verificable -> no se adopta ni se publica nada."""
+    if OFFLINE_DIR:
+        return 0
+    try:
+        conocidas = cargar_events(PAGINAS_DESCUBIERTAS_FILE) if False else None
+        if os.path.exists(PAGINAS_DESCUBIERTAS_FILE):
+            with open(PAGINAS_DESCUBIERTAS_FILE, "r", encoding="utf-8") as f:
+                descubiertas = json.load(f)
+        else:
+            descubiertas = []
+    except (json.JSONDecodeError, OSError):
+        descubiertas = []
+
+    urls_conocidas = {p["url"] for p in paginas_conocidas} | {d.get("url") for d in descubiertas}
+    dominios = sorted({dominio_de(p["url"]) for p in paginas_conocidas}
+                      | {dominio_de(u) for u in DOMINIOS_EXTRA_SITEMAP})
+
+    candidatas = []
+    for dominio in dominios:
+        for nombre_sm in ("wp-sitemap.xml", "sitemap_index.xml", "sitemap.xml"):
+            urls = _urls_sitemap(f"https://{dominio}/{nombre_sm}")
+            if urls:
+                for u in urls:
+                    if RE_URL_ENSAYO.search(urllib.parse.urlparse(u).path):
+                        candidatas.append(u)
+                break
+
+    agregadas = 0
+    for u in candidatas:
+        if agregadas >= MAX_NUEVAS_POR_CORRIDA:
+            break
+        if u in urls_conocidas or es_contenido_no_evento("", u):
+            continue
+        try:
+            texto, crudo, es_md, via = descargar_pagina(u)
+        except (urllib.error.URLError, TimeoutError):
+            continue
+        titulo = _titulo_de(crudo, es_md, u)
+        if es_contenido_no_evento(titulo, u):
+            continue
+        if not (_tiene_palabra_clave(titulo) or _tiene_palabra_clave(u)):
+            continue
+        if not extraer_fechas_candidatas(texto, titulo, u, hoy):
+            continue  # sin fecha futura verificable: no se adopta
+        descubiertas.append({"url": u, "titulo": titulo})
+        urls_conocidas.add(u)
+        agregadas += 1
+        print(f"Descubierta por sitemap: {u} (\"{titulo}\", vía {via})")
+
+    if agregadas:
+        with open(PAGINAS_DESCUBIERTAS_FILE, "w", encoding="utf-8") as f:
+            json.dump(descubiertas, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+    return agregadas
+
+
 # ---------- Main ----------
+
+def _eventos_deseados(pagina: dict, texto: str, candidatas: list):
+    """Lista de (fecha, tipo, contexto, ini, fin) a publicar para la página.
+    Página de ensayo: CADA fecha futura enmarcada como evento. Si solo hay
+    plazos, el más próximo como inscripción. Página genérica: una sola, la
+    más confiable."""
+    tipo = pagina.get("tipo", "generico")
+    if tipo == "generico":
+        f, ctx, ini, fin = _elegir_candidata(candidatas, texto)
+        es_plazo = contexto_sugiere_plazo(texto, ini, fin)
+        tipo_r = ("cierre_plazo" if RE_TIPO_CIERRE.search(ctx) else "inscripcion") if es_plazo else tipo
+        return [(f, tipo_r, ctx, ini, fin, es_plazo)]
+    evento = [c for c in candidatas if not contexto_sugiere_plazo(texto, c[2], c[3])]
+    if evento:
+        return [(f, tipo, ctx, ini, fin, False) for f, ctx, ini, fin in evento]
+    f, ctx, ini, fin = min(candidatas, key=lambda c: c[0])
+    tipo_r = "cierre_plazo" if RE_TIPO_CIERRE.search(ctx) else "inscripcion"
+    return [(f, tipo_r, ctx, ini, fin, True)]
+
 
 def main() -> int:
     data = cargar_events(EVENTS_FILE)
     eventos = data.setdefault("eventos", [])
     hoy = hoy_santiago()
-    paginas = cargar_paginas_a_revisar()
+    cambios = False
 
-    # Limpieza global (solo toca lo nuestro, origen scraper_universidades;
-    # nunca eventos cargados a mano):
-    #  1) Eventos de contenido que no es un evento (noticia, ranking, tienda,
-    #     comunidad): se borran para que bot.py no los vuelva a publicar.
-    #  2) Eventos SIN fecha ("fecha por confirmar") de versiones viejas del
-    #     bot: con el modo automático, si una página no muestra una fecha
-    #     clara no se publica nada, así que un evento sin fecha no tiene razón
-    #     de existir. Si la página sí muestra fecha, se vuelve a crear sola
-    #     unas líneas más abajo, ya con su fecha correcta.
+    # Limpieza global (solo lo de origen scraper_universidades): eventos de
+    # contenido que no es evento, y eventos sin fecha de versiones viejas.
     antes = len(eventos)
     eventos[:] = [
         e for e in eventos
         if e.get("origen") != "scraper_universidades"
-        or (
-            e.get("fecha")
-            and not es_contenido_no_evento(e.get("titulo") or "", e.get("link") or "")
-        )
+        or (e.get("fecha")
+            and not es_contenido_no_evento(e.get("titulo") or "", e.get("link") or ""))
     ]
     if len(eventos) != antes:
         print(f"Limpieza: se eliminaron {antes - len(eventos)} eventos viejos (sin fecha clara o de contenido no-PAES).")
-        guardar_events(EVENTS_FILE, data)
+        cambios = True
 
-    agregados = 0
+    semillas = list(PAGINAS_A_VIGILAR)
+    descubiertas_nuevas = descubrir_paginas_nuevas(semillas, hoy)
+    if descubiertas_nuevas:
+        cambios = True
+    paginas = cargar_paginas_a_revisar()
+    overrides = {p["url"]: p.get("link_inscripcion") for p in semillas if p.get("link_inscripcion")}
+
+    agregados = actualizados = 0
 
     for pagina in paginas:
         nombre = pagina["nombre"]
-        titulo_limpio = pagina.get("titulo") or nombre
+        titulo_limpio = (pagina.get("titulo") or nombre).replace("...", "").replace("…", "").strip(" |-")
         url = pagina["url"]
-        tipo = pagina.get("tipo", "generico")
         try:
-            texto = descargar_texto(url)
+            texto, crudo, es_md, via = descargar_pagina(url)
         except (urllib.error.URLError, TimeoutError) as e:
             print(f"AVISO: no se pudo revisar '{nombre}' ({url}): {e}", file=sys.stderr)
             continue
 
         candidatas = extraer_fechas_candidatas(texto, titulo_limpio, url, hoy)
         if not candidatas:
-            # Sin fecha clara: no se publica nada y NO se pide que nadie lo
-            # revise. Es preferible no avisar a avisar con una fecha mala.
-            print(f"Sin fecha clara en '{nombre}' — no se publica nada.")
+            print(f"Sin fecha clara en '{nombre}' (vía {via}) — no se publica nada.")
             continue
 
-        fecha, contexto, ini, fin = _elegir_candidata(candidatas, texto)
-
-        if evento_ya_existe(titulo_limpio, fecha, eventos):
-            print(f"Ya existe '{slug(titulo_limpio)}' para {fecha.isoformat()}.")
-            continue
-
-        # Si esta página ya tenía un evento con fecha (auto-...) de antes y
-        # aparece una fecha nueva/distinta, se reemplaza: la anterior pudo
-        # estar mal leída o ser un ensayo que se movió.
+        deseados = _eventos_deseados(pagina, texto, candidatas)
+        link_ins = overrides.get(url) or elegir_link_inscripcion(crudo, es_md, url)
         prefijo_auto = f"auto-{slug(titulo_limpio)}-"
-        eventos[:] = [
-            e for e in eventos
-            if not (e.get("id") or "").startswith(prefijo_auto)
-        ]
+        fechas_deseadas = {f.isoformat() for f, *_ in deseados}
 
-        # La única fecha puede ser un PLAZO de inscripción ("inscríbete
-        # hasta el X") en vez de la fecha del evento. Se publica igual, pero
-        # con el tipo correcto (inscripción o cierre de plazo), nunca como
-        # la fecha del ensayo.
-        es_plazo = (
-            tipo in ("ensayo", "generico")
-            and contexto_sugiere_plazo(texto, ini, fin)
-        )
-        tipo_resultante = tipo
-        if es_plazo:
-            tipo_resultante = "cierre_plazo" if RE_TIPO_CIERRE.search(contexto) else "inscripcion"
+        # Si un ensayo FUTURO ya publicado desapareció de la página (fecha
+        # movida o leída mal antes), se reemplaza. Los pasados no se tocan.
+        quitados = 0
+        for e in list(eventos):
+            eid = e.get("id") or ""
+            if not eid.startswith(prefijo_auto):
+                continue
+            try:
+                f_ev = date.fromisoformat(e.get("fecha") or "")
+            except ValueError:
+                continue
+            if f_ev >= hoy and e.get("fecha") not in fechas_deseadas:
+                eventos.remove(e)
+                quitados += 1
+        if quitados:
+            print(f"Reemplazo en '{nombre}': {quitados} evento(s) futuros con fecha que ya no aparece.")
 
-        nuevo_id = f"auto-{slug(titulo_limpio)}-{fecha.isoformat()}"
-        modalidad = detectar_modalidad(texto, ini, fin)
-        evento_nuevo = {
-            "id": nuevo_id,
-            "tipo": tipo_resultante,
-            "titulo": titulo_limpio,
-            "fecha": fecha.isoformat(),
-            "hora": None,
-            "link": url,
-            "origen": "scraper_universidades",
-        }
-        if modalidad:
-            evento_nuevo["modalidad"] = modalidad
-        if es_plazo:
-            evento_nuevo["notas"] = (
-                "La página lo anuncia como plazo de inscripción, no como la "
-                "fecha del ensayo (la fecha del ensayo no aparece en la página)."
-            )
-        eventos.append(evento_nuevo)
-        agregados += 1
-        print(f"Agregado automáticamente: {nuevo_id}  (\"...{contexto}...\")")
+        for f, tipo_r, ctx, ini, fin, es_plazo in deseados:
+            nuevo_id = f"{prefijo_auto}{f.isoformat()}"
+            existente = next((e for e in eventos if (e.get("id") or "") == nuevo_id), None)
+            if existente is None and evento_ya_existe(titulo_limpio, f, eventos):
+                existente = next((e for e in eventos
+                                  if e.get("fecha") == f.isoformat()
+                                  and slug(titulo_limpio) in (e.get("id") or "")), None)
+            if existente is not None:
+                # Rellenar solo campos vacíos; nunca pisar datos existentes.
+                if link_ins and not existente.get("link_inscripcion"):
+                    existente["link_inscripcion"] = link_ins
+                    actualizados += 1
+                    cambios = True
+                    print(f"Completado link de inscripción: {nuevo_id}")
+                continue
+            evento_nuevo = {
+                "id": nuevo_id,
+                "tipo": tipo_r,
+                "titulo": titulo_limpio,
+                "fecha": f.isoformat(),
+                "hora": extraer_hora(texto, ini, fin),
+                "link": url,
+                "origen": "scraper_universidades",
+            }
+            if link_ins:
+                evento_nuevo["link_inscripcion"] = link_ins
+            modalidad = detectar_modalidad(texto, ini, fin)
+            if modalidad:
+                evento_nuevo["modalidad"] = modalidad
+            if es_plazo:
+                evento_nuevo["notas"] = (
+                    "La página lo anuncia como plazo de inscripción, no como la "
+                    "fecha del ensayo (la fecha del ensayo no aparece en la página)."
+                )
+            eventos.append(evento_nuevo)
+            agregados += 1
+            cambios = True
+            print(f"Agregado automáticamente: {nuevo_id} hora={evento_nuevo['hora']} (vía {via})")
 
-    if agregados:
+    if cambios:
         guardar_events(EVENTS_FILE, data)
 
-    print(f"Listo. Eventos agregados automáticamente: {agregados}.")
+    print(f"Listo. Agregados: {agregados}. Actualizados: {actualizados}. "
+          f"Páginas descubiertas: {descubiertas_nuevas}.")
     return 0
 
 
