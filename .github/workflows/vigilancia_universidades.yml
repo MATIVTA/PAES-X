@@ -16,6 +16,11 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v4
 
+      - name: Instalar Chromium headless (para páginas que son solo JS)
+        run: |
+          pip install playwright
+          python3 -m playwright install --with-deps chromium
+
       - name: Buscar y publicar fechas de ensayos en páginas de universidades
         run: python3 scripts/scraper_universidades.py
 
