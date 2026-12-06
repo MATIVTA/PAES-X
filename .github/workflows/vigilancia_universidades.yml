@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: write
+  actions: write  # para poder disparar tablero.yml cuando events.json cambia
 
 jobs:
   scraper:
@@ -25,18 +26,21 @@ jobs:
         run: python3 scripts/scraper_universidades.py
 
       - name: Commit de eventos nuevos (con reintento si hay choque con otro workflow)
+        id: commit
         run: |
           git config user.name "paes-x-bot"
           git config user.email "actions@github.com"
           git add events.json discovered_pages.json
           if git diff --cached --quiet; then
             echo "Nada nuevo que guardar."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           git commit -m "Auto: eventos y estado detectados en páginas de universidades"
           for intento in 1 2 3 4 5; do
             if git push; then
               echo "Push OK."
+              echo "changed=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
             echo "Push rechazado (probablemente otro workflow escribió al mismo tiempo). Reintentando ($intento)..."
@@ -46,3 +50,11 @@ jobs:
           done
           echo "ERROR: no se pudo hacer push tras varios intentos." >&2
           exit 1
+
+      - name: Actualizar el tablero el mismo día si cambiaron los eventos
+        if: steps.commit.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh workflow run tablero.yml
+          echo "Se disparó la actualización del tablero por cambios en events.json"
