@@ -18,16 +18,9 @@
       "fecha": "2026-10-17",
       "hora": null,
       "link": "https://usm.cl/eventos/ensayo-paes/",
-      "origen": "scraper_universidades"
-    },
-    {
-      "id": "auto-ensayo-paes-primavera-2026-inscr-bete-gratis-y-prep-rate-en--2026-09-26",
-      "tipo": "ensayo",
-      "titulo": "Ensayo PAES Primavera 2026: inscríbete gratis y prepárate en la UGM ...",
-      "fecha": "2026-09-26",
-      "hora": "09:00",
-      "link": "https://admision.ugm.cl/26-09-0900-hrs-ensayo-paes-primavera-2026-inscribete-gratis-y-preparate-en-la-ugm/",
-      "origen": "scraper_universidades"
+      "origen": "scraper_universidades",
+      "link_inscripcion": "https://ensayo.usm.cl",
+      "modalidad": "Presencial"
     },
     {
       "id": "demre-auto-publicaci-n-oferta-definitiva-de-carreras-vacantes-y-pondera-2026-09-24",
@@ -313,7 +306,7 @@
       "tipo": "ensayo",
       "titulo": "Ensayo PAES Presencial Gratuito | Experiencia PAES 2026",
       "fecha": "2026-11-28",
-      "hora": null,
+      "hora": "09:30",
       "link": "https://www.preupdv.cl/blogs/realiza-gratis-un-nuevo-ensayo-paes-con-preuniversitario-pedro-de-valdivia-2",
       "origen": "scraper_universidades",
       "modalidad": "Presencial"
@@ -333,6 +326,60 @@
       "tipo": "ensayo",
       "titulo": "Ensayo PAES Universidad San Sebastián",
       "fecha": "2026-11-27",
+      "hora": null,
+      "link": "https://preuniversitario.uss.cl/ensayo-presencial",
+      "origen": "scraper_universidades",
+      "modalidad": "Presencial"
+    },
+    {
+      "id": "auto-ensayo-paes-primavera-ugm-2026-09-26",
+      "tipo": "ensayo",
+      "titulo": "Ensayo PAES Primavera UGM",
+      "fecha": "2026-09-26",
+      "hora": "09:00",
+      "link": "https://admision.ugm.cl/26-09-0900-hrs-ensayo-paes-primavera-2026-inscribete-gratis-y-preparate-en-la-ugm/",
+      "origen": "scraper_universidades",
+      "link_inscripcion": "https://forms.cloud.microsoft/r/K5saMqj7Jn",
+      "modalidad": "Presencial",
+      "sede": "Av. Andrés Bello 1337, Providencia"
+    },
+    {
+      "id": "auto-ensayo-paes-usm-2026-05-16",
+      "tipo": "ensayo",
+      "titulo": "Ensayo PAES USM",
+      "fecha": "2026-05-16",
+      "hora": null,
+      "link": "https://usm.cl/eventos/ensayo-paes/",
+      "origen": "scraper_universidades",
+      "link_inscripcion": "https://ensayo.usm.cl",
+      "modalidad": "Presencial"
+    },
+    {
+      "id": "auto-ensayo-paes-usm-2026-08-01",
+      "tipo": "ensayo",
+      "titulo": "Ensayo PAES USM",
+      "fecha": "2026-08-01",
+      "hora": null,
+      "link": "https://usm.cl/eventos/ensayo-paes/",
+      "origen": "scraper_universidades",
+      "link_inscripcion": "https://ensayo.usm.cl",
+      "modalidad": "Presencial"
+    },
+    {
+      "id": "auto-ensayo-paes-universidad-san-sebasti-n-2026-11-25",
+      "tipo": "ensayo",
+      "titulo": "Ensayo PAES Universidad San Sebastián",
+      "fecha": "2026-11-25",
+      "hora": null,
+      "link": "https://preuniversitario.uss.cl/ensayo-presencial",
+      "origen": "scraper_universidades",
+      "modalidad": "Presencial"
+    },
+    {
+      "id": "auto-ensayo-paes-universidad-san-sebasti-n-2026-11-26",
+      "tipo": "ensayo",
+      "titulo": "Ensayo PAES Universidad San Sebastián",
+      "fecha": "2026-11-26",
       "hora": null,
       "link": "https://preuniversitario.uss.cl/ensayo-presencial",
       "origen": "scraper_universidades",
