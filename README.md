@@ -150,3 +150,15 @@ quieres quitar o corregir un aviso a mano.
 - GitHub Actions es gratuito para repositorios públicos (minutos ilimitados)
   y también da minutos gratuitos de sobra para repos privados en una tarea
   tan liviana como esta (corre en segundos, una vez al día).
+
+## Tablero de ensayos (#tablero-ensayos)
+
+`tablero.py` mantiene UN solo mensaje en el canal (Components V2 por webhook):
+una tarjeta de color por ensayo (imagen) con un boton "Inscribirme" debajo.
+Cada dia la Action regenera las tarjetas segun la fecha (verde proximo,
+naranja esta semana, dorado hoy, gris rendido; los rendidos pierden el boton)
+y EDITA el mismo mensaje; no publica mensajes nuevos. Hasta 10 tarjetas por
+mensaje. Al cambiar de ano crea un mensaje nuevo y el anterior queda de
+historial. El id del mensaje se guarda en `tablero_state.json`. Requiere el
+secreto `DISCORD_WEBHOOK_TABLERO_URL` (si no existe, no hace nada) y Pillow
+(la Action lo instala). Sin publicar: `TABLERO_DRY_RUN=1 python3 tablero.py`.
