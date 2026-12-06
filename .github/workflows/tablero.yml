@@ -1,0 +1,45 @@
+name: Tablero de ensayos
+
+on:
+  schedule:
+    # Todos los dias, 30 min despues del bot de avisos (12:30 UTC).
+    - cron: "30 12 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  tablero:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Actualizar tablero
+        env:
+          DISCORD_WEBHOOK_TABLERO_URL: ${{ secrets.DISCORD_WEBHOOK_TABLERO_URL }}
+        run: |
+          pip install pillow
+          python3 tablero.py
+
+      - name: Guardar estado del tablero (con reintento)
+        run: |
+          git config user.name "paes-x-bot"
+          git config user.email "actions@github.com"
+          git add tablero_state.json
+          if git diff --cached --quiet; then
+            echo "Nada nuevo que guardar."
+            exit 0
+          fi
+          git commit -m "Actualiza estado del tablero de ensayos"
+          for intento in 1 2 3 4 5; do
+            if git push; then
+              exit 0
+            fi
+            git fetch origin main
+            git rebase origin/main
+            sleep $((RANDOM % 10 + 3))
+          done
+          echo "ERROR: no se pudo hacer push de tablero_state.json" >&2
+          exit 1
