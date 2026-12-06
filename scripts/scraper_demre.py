@@ -103,8 +103,14 @@ TIPO_KEYWORDS = [
     ("resultados", ["resultado", "puntaje"]),
     ("cierre_plazo", ["cierre", "finaliza", "fin ", "vence"]),
     ("inscripcion", ["inscripci"]),
-    ("ensayo", ["rendici", "aplicaci"]),
+    # Solo es "ensayo" si el titulo dice "ensayo". "Rendicion PAES" y
+    # "Aplicacion" son hitos oficiales del proceso (generico), NO ensayos.
+    ("ensayo", ["ensayo", "simulacro"]),
 ]
+
+# Hitos del calendario que no le sirven a la comunidad general (ej. fechas
+# especiales de Rapa Nui, que ademas aparecian con fechas de otro proceso).
+EXCLUIR_TITULO = ("rapa nui",)
 
 
 def strip_html_to_text(raw_html: str) -> str:
@@ -284,6 +290,8 @@ def main() -> int:
         fecha_evento = date.fromisoformat(enc["fecha"])
         if fecha_evento < hoy:
             continue  # no agregamos hitos que ya pasaron
+        if any(x in enc["descripcion"].lower() for x in EXCLUIR_TITULO):
+            continue
         if ya_existe(enc, eventos_actuales):
             continue
 
@@ -314,3 +322,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
