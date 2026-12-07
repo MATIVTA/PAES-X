@@ -34,7 +34,7 @@ mensaje.
 
 2. **Sube este proyecto a un repositorio de GitHub**
    - Crea una cuenta en github.com si no tienes.
-   - Crea un repositorio nuevo (puede ser privado).
+   - Crea un repositorio nuevo (puede ser público o privado; este está público, así que nunca subas la URL del webhook ni datos de personas).
    - Sube todos estos archivos (arrastrándolos desde la web de GitHub
      funciona, o con `git push` si prefieres línea de comandos).
 
@@ -162,3 +162,12 @@ mensaje. Al cambiar de ano crea un mensaje nuevo y el anterior queda de
 historial. El id del mensaje se guarda en `tablero_state.json`. Requiere el
 secreto `DISCORD_WEBHOOK_TABLERO_URL` (si no existe, no hace nada) y Pillow
 (la Action lo instala). Sin publicar: `TABLERO_DRY_RUN=1 python3 tablero.py`.
+
+## Estado y archivos del repositorio
+
+- Este repositorio está **público**. Los secretos (`DISCORD_WEBHOOK_URL`, `DISCORD_WEBHOOK_TABLERO_URL`) viven solo en Settings, Secrets and variables, Actions.
+- `discovered_pages.json` y `watch_state.json`: las llenan solas los scrapers de universidades (páginas descubiertas y últimas fechas vistas). No se editan a mano.
+- `tablero_state.json`: id del mensaje del tablero en #tablero-ensayos. No se edita a mano.
+- Workflows: `avisos.yml` (avisos diarios), `scraper_demre.yml` (calendario DEMRE, lunes), `vigilancia_universidades.yml` (ensayos de universidades, diario), `tablero.yml` (tablero de ensayos).
+- Para el desafío diario, el ranking, los anuncios y las herramientas web ve al repositorio **QX2** (mismo dueño).
+- Nota: varias universidades (USS, Autónoma, UDLA, UTEM) usan la plataforma de Puntaje Nacional con otro nombre, por eso sus páginas de ensayo se parecen.
