@@ -41,11 +41,11 @@ CANAL_METAS_ID = 1520940547991273492
 
 # Reglas de anticipación por defecto si un evento no define "avisos_dias"
 DEFAULTS_POR_TIPO = {
-    "ensayo": [14, 7, 1, 0],
+    "ensayo": [14, 7, 3, 1, 0],
     "inscripcion": [7, 3, 1, 0],
     "resultados": [0],
     "cierre_plazo": [3, 1, 0],
-    "generico": [7, 1, 0],
+    "generico": [7, 3, 1, 0],
 }
 
 # El anuncio inmediato de "evento nuevo" solo se publica si al evento le
@@ -105,7 +105,7 @@ EMOJI_TIPO = {
 
 # Colores de la barra lateral del embed, decimal (hex -> decimal)
 COLOR_TIPO = {
-    "ensayo": 3447003,       # azul
+    "ensayo": 8141549,       # azul
     "inscripcion": 3066993,  # verde
     "resultados": 10181046,  # morado
     "cierre_plazo": 15158332,  # rojo
@@ -120,7 +120,7 @@ CIERRE_MOTIVACIONAL = "**PAES X** — Tu esfuerzo de hoy es tu cupo de mañana. 
 CIERRE_ACCION = "No dejes todo para el último momento, organízate desde ya. 🚀"
 CIERRE_URGENCIA = "⚠️ **No te quedes fuera.** Revisa que todo esté en orden."
 
-FOOTER = {"text": "PAES X · Admisión 2027"}
+FOOTER = {"text": "PAES X • Tu esfuerzo de hoy es tu cupo de mañana."}
 
 
 MESES_ES = [
