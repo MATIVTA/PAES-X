@@ -456,6 +456,13 @@ def main():
     enviados = 0
 
     for evento in eventos:
+        # Eventos que el calendario oficial ya no lista quedan marcados como
+        # "retirado" en events.json (ver scripts/scraper_demre.py) y no se
+        # anuncian más.
+        if evento.get("retirado"):
+            print(f"Omitido (retirado del calendario oficial): {evento.get('id')}")
+            continue
+
         # Nunca publicar contenido que no es un evento (noticia, ranking,
         # tienda, comunidad) aunque haya quedado en events.json.
         if es_contenido_no_evento(
