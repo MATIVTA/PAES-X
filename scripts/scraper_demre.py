@@ -313,10 +313,46 @@ def main() -> int:
         agregados += 1
         print(f"Agregado desde calendario DEMRE: {nuevo_id}")
 
-    if agregados:
+    # --- Retiro de hitos que ya no están en el calendario oficial ---
+    # Antes el scraper solo agregaba: si DEMRE sacaba o cambiaba una fila, el
+    # evento se quedaba en events.json y el bot lo seguía anunciando. Ahora
+    # cualquier evento demre-auto que ya no aparezca en el calendario se marca
+    # "retirado": true (bot.py deja de anunciarlo) y, si vuelve a aparecer, se
+    # le quita la marca.
+    calendario = [
+        {"fecha": enc["fecha"], "titulo": enc["descripcion"]}
+        for enc in encontrados
+    ]
+    retirados = 0
+    reactivados = 0
+    for ev in eventos_actuales:
+        if not str(ev.get("id", "")).startswith("demre-auto-"):
+            continue
+        fecha_ev = ev.get("fecha")
+        if not fecha_ev:
+            continue
+        try:
+            if date.fromisoformat(fecha_ev) < hoy:
+                continue
+        except ValueError:
+            continue
+        en_calendario = ya_existe(
+            {"fecha": fecha_ev, "descripcion": ev.get("titulo", "")},
+            calendario,
+        )
+        if not en_calendario and not ev.get("retirado"):
+            ev["retirado"] = True
+            retirados += 1
+            print(f"Retirado (ya no está en el calendario DEMRE): {ev.get('id')}")
+        elif en_calendario and ev.get("retirado"):
+            ev.pop("retirado", None)
+            reactivados += 1
+            print(f"Reactivado (volvió al calendario DEMRE): {ev.get('id')}")
+
+    if agregados or retirados or reactivados:
         guardar_events(EVENTS_FILE, data)
 
-    print(f"Listo. Eventos nuevos agregados: {agregados}")
+    print(f"Listo. Eventos nuevos agregados: {agregados}. Retirados: {retirados}. Reactivados: {reactivados}")
     return 0
 
 
