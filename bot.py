@@ -667,6 +667,13 @@ def main():
             print(f"Omitido (retirado del calendario oficial): {evento.get('id')}")
             continue
 
+        # Los hitos del DEMRE ya viven en #calendario-demre, con su cuenta
+        # regresiva en tarjetas y sus recordatorios propios. Aquí no se
+        # repiten, para no publicar lo mismo en dos canales.
+        if evento.get("origen") == "scraper_demre" or str(evento.get("id", "")).startswith("demre-auto-"):
+            print(f"Omitido (sus fechas viven en #calendario-demre): {evento.get('id')}")
+            continue
+
         # Nunca publicar contenido que no es un evento (noticia, ranking,
         # tienda, comunidad) aunque haya quedado en events.json.
         if es_contenido_no_evento(
