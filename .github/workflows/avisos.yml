@@ -20,6 +20,9 @@ jobs:
       - name: Ejecutar bot
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          # Segundo webhook: los hitos del calendario se publican también en
+          # #anuncios. Si el secreto no existe, el bot solo se salta esa parte.
+          DISCORD_WEBHOOK_URL_ANUNCIOS: ${{ secrets.DISCORD_WEBHOOK_URL_ANUNCIOS }}
         run: python3 bot.py
 
       - name: Guardar registro de avisos enviados (con reintento si hay choque con otro workflow)
