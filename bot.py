@@ -33,6 +33,7 @@ except Exception:
 
 EVENTS_FILE = "events.json"
 LOG_FILE = "sent_log.json"
+HITOS_STATE_FILE = "hitos_state.json"
 
 # IDs de canales para que las menciones sean clickeables de verdad en Discord.
 # Formato real de mención de canal: <#ID>. Cambia estos IDs si mueves los canales.
@@ -413,15 +414,31 @@ def url_webhook(url: str, con_componentes: bool = False) -> str:
     return f"{url}{separador}with_components=true"
 
 
-def enviar_payload(payload: dict, variable: str, con_componentes: bool = False) -> None:
+def enviar_payload(payload: dict, variable: str, con_componentes: bool = False,
+                   metodo: str = "POST", esperar: bool = False, mensaje_id: str = ""):
+    """Manda un payload al webhook de la variable indicada.
+
+    Devuelve el JSON de la respuesta cuando esperar=True (solo POST con
+    ?wait=true); en cualquier otro caso devuelve None.
+    """
     webhook_url = os.environ.get(variable)
     if not webhook_url:
         print(f"ERROR: falta la variable de entorno {variable}", file=sys.stderr)
         sys.exit(1)
 
+    # El id del mensaje va en la ruta y la query (with_components, wait) al
+    # final: /webhooks/<id>/<token>/messages/<mensaje_id>?with_components=true
+    destino = webhook_url.rstrip("/")
+    if mensaje_id:
+        destino += f"/messages/{mensaje_id}"
+    if con_componentes and "with_components" not in destino:
+        destino += ("&" if "?" in destino else "?") + "with_components=true"
+    if esperar:
+        destino += ("&" if "?" in destino else "?") + "wait=true"
+
     cuerpo = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
-        url_webhook(webhook_url, con_componentes),
+        destino,
         data=cuerpo,
         headers={
             "Content-Type": "application/json",
@@ -433,11 +450,17 @@ def enviar_payload(payload: dict, variable: str, con_componentes: bool = False) 
                 "Chrome/124.0.0.0 Safari/537.36"
             ),
         },
-        method="POST",
+        method=metodo,
     )
     try:
         with urllib.request.urlopen(req) as resp:
-            resp.read()
+            datos = resp.read()
+            if esperar and datos:
+                try:
+                    return json.loads(datos.decode("utf-8"))
+                except (ValueError, UnicodeDecodeError):
+                    return None
+            return None
     except urllib.error.HTTPError as e:
         print(f"ERROR al enviar a Discord: {e.code} {e.read()}", file=sys.stderr)
         raise
@@ -475,67 +498,133 @@ def es_hito(evento: dict) -> bool:
     return False
 
 
-def contenedor_hito(evento: dict) -> dict:
-    """Contenedor Components V2, el mismo formato de los avisos del servidor."""
-    fecha_evento = date.fromisoformat(evento["fecha"])
-    dias = (fecha_evento - hoy()).days
-    if dias == 0:
-        cuenta = "Es hoy"
-    elif dias == 1:
-        cuenta = "Es mañana"
-    else:
-        cuenta = f"Faltan {dias} días"
+DIAS_ES = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 
-    emoji = EMOJI_TIPO.get(evento.get("tipo", "generico"), "📌")
-    detalle = [f"📅 **{fecha_larga(fecha_evento)}**"]
-    hora = (evento.get("hora") or "").strip()
-    if hora:
-        detalle[0] += f" · 🕐 {hora}"
-    detalle[0] += f" · {cuenta}"
-    notas = (evento.get("notas") or "").strip()
-    if notas:
-        detalle.append(notas)
+
+def fecha_con_dia(fecha_evento: date) -> str:
+    """Ej: sábado 29 de diciembre"""
+    return f"{DIAS_ES[fecha_evento.weekday()]} {fecha_evento.day} de {MESES_ES[fecha_evento.month - 1]}"
+
+
+def hitos_vigentes(eventos: list) -> list:
+    """Hitos del calendario que todavía no pasan, ordenados por fecha y hora."""
+    hoy_fecha = hoy()
+    vigentes = []
+    for evento in eventos:
+        if evento.get("retirado") or not evento.get("fecha") or not es_hito(evento):
+            continue
+        if es_contenido_no_evento(evento.get("titulo") or "", evento.get("link") or ""):
+            continue
+        try:
+            fecha_evento = date.fromisoformat(evento["fecha"])
+        except ValueError:
+            continue
+        if fecha_evento < hoy_fecha:
+            continue
+        vigentes.append((fecha_evento, (evento.get("hora") or "").strip(), evento))
+    vigentes.sort(key=lambda x: (x[0], x[1]))
+    return [evento for _, _, evento in vigentes]
+
+
+def contenedor_hitos(eventos: list) -> dict:
+    """El único mensaje de hitos de #anuncios, con el formato de contenedores."""
+    bloques_lineas = []
+    for evento in eventos:
+        fecha_evento = date.fromisoformat(evento["fecha"])
+        dias = (fecha_evento - hoy()).days
+        if dias == 0:
+            cuando = "es hoy"
+        elif dias == 1:
+            cuando = "es mañana"
+        else:
+            cuando = f"en {dias} días"
+        cabecera = f"**{fecha_con_dia(fecha_evento)}**"
+        hora = (evento.get("hora") or "").strip()
+        if hora:
+            cabecera += f" · 🕐 {hora}"
+        emoji = EMOJI_TIPO.get(evento.get("tipo", "generico"), "📌")
+        bloques_lineas.append(f"{cabecera} · {cuando}\n{emoji} {evento['titulo']}")
 
     bloques = [
         {
             "type": 10,
             "content": (
-                f"## {emoji} {evento['titulo']}\n"
-                "Hito del calendario oficial DEMRE · Admisión 2027"
+                "## 🗓️ Próximos hitos DEMRE\n"
+                "Las fechas oficiales del proceso Admisión 2027 que no puedes "
+                "perderte. Este mensaje se actualiza solo: no hace falta buscar "
+                "el aviso nuevo cada vez."
             ),
         },
         {"type": 14, "divider": True, "spacing": 1},
-        {"type": 10, "content": "\n".join(detalle)},
+        {"type": 10, "content": "\n\n".join(bloques_lineas)},
         {"type": 14, "divider": True, "spacing": 1},
         {
             "type": 10,
             "content": (
-                f"La agenda completa está en [🗓️・eventos-paes]({ENLACE_EVENTOS}). "
-                "Si este hito te toca, revísalo con tiempo y no lo dejes para "
-                "el último día."
+                "La agenda completa, con todos los eventos y no solo los hitos, "
+                f"está en [🗓️・eventos-paes]({ENLACE_EVENTOS})."
             ),
         },
         {"type": 10, "content": "-# PAES X • Tu esfuerzo de hoy es tu cupo de mañana."},
     ]
-
     return {
-        "flags": 32768,  # Components V2
+        "flags": 32768,
         "components": [{"type": 17, "accent_color": HITO_ACCENT, "components": bloques}],
         "allowed_mentions": {"parse": []},
     }
 
 
-def enviar_hito_anuncios(evento: dict) -> bool:
-    """Publica el hito en #anuncios. Devuelve False si no hay webhook configurado."""
+def publicar_hitos(eventos: list) -> None:
+    """Publica o edita el único mensaje de hitos de #anuncios.
+
+    El id queda en hitos_state.json para poder editarlo en el mismo lugar,
+    igual que el tablero. Si el mensaje ya no existe (404), se publica uno
+    nuevo y se guarda el id nuevo.
+    """
     if not os.environ.get(ANUNCIOS_WEBHOOK_ENV):
         print(
-            f"AVISO: falta {ANUNCIOS_WEBHOOK_ENV}; el hito no se publica en "
-            "#anuncios y se reintentará en la próxima corrida.",
+            f"AVISO: falta {ANUNCIOS_WEBHOOK_ENV}; no se actualiza el mensaje de hitos.",
             file=sys.stderr,
         )
-        return False
-    enviar_payload(contenedor_hito(evento), ANUNCIOS_WEBHOOK_ENV, con_componentes=True)
-    return True
+        return
+
+    vigentes = hitos_vigentes(eventos)
+    if not vigentes:
+        print("No hay hitos vigentes: no se toca el mensaje de #anuncios.")
+        return
+
+    estado = cargar_json(HITOS_STATE_FILE, {})
+    payload = contenedor_hitos(vigentes)
+    mensaje_id = estado.get("mensaje")
+
+    if mensaje_id:
+        try:
+            enviar_payload(
+                payload,
+                ANUNCIOS_WEBHOOK_ENV,
+                con_componentes=True,
+                metodo="PATCH",
+                mensaje_id=mensaje_id,
+            )
+            print(f"Mensaje de hitos editado en el mismo lugar ({mensaje_id}).")
+            return
+        except urllib.error.HTTPError as e:
+            if e.code != 404:
+                raise
+            print(f"El mensaje de hitos {mensaje_id} ya no existe: se publica uno nuevo.")
+
+    respuesta = enviar_payload(
+        payload, ANUNCIOS_WEBHOOK_ENV, con_componentes=True, metodo="POST", esperar=True
+    )
+    nuevo_id = (respuesta or {}).get("id")
+    if nuevo_id:
+        guardar_json(HITOS_STATE_FILE, {"mensaje": nuevo_id})
+        print(f"Mensaje de hitos publicado ({nuevo_id}).")
+    else:
+        print(
+            "AVISO: no se pudo leer el id del mensaje de hitos; se reintenta en la próxima corrida.",
+            file=sys.stderr,
+        )
 
 
 def cargar_json(path: str, default):
@@ -617,17 +706,6 @@ def main():
         if dias_restantes < 0:
             continue
 
-        # --- Hitos del calendario: además del aviso normal en #eventos-paes,
-        # se publican una sola vez en #anuncios. La clave "_anuncio" en
-        # sent_log.json evita que se repitan si el workflow corre varias
-        # veces el mismo día o se lanza a mano. ---
-        if es_hito(evento):
-            key_hito = f"{evento.get('id', evento['titulo'])}_anuncio"
-            if not log.get(key_hito):
-                print(f"Publicando hito en #anuncios: {key_hito}")
-                if enviar_hito_anuncios(evento):
-                    log[key_hito] = True
-                    enviados += 1
 
         # --- Anuncio inmediato: si este evento nunca se ha anunciado Y está
         # dentro de la ventana razonable (o se fuerza con "anuncio_inmediato"),
@@ -687,6 +765,10 @@ def main():
             enviar_webhook(embed)
             log[key] = True
             enviados += 1
+
+    # Un solo mensaje con los próximos hitos en #anuncios, que se edita a sí
+    # mismo cuando cambian las fechas.
+    publicar_hitos(eventos)
 
     guardar_json(LOG_FILE, log)
     print(f"Listo. Avisos enviados hoy: {enviados}")
