@@ -38,6 +38,18 @@ LOG_FILE = "sent_log.json"
 # Formato real de mención de canal: <#ID>. Cambia estos IDs si mueves los canales.
 CANAL_GENERAL_ID = 1520940545868828735
 CANAL_METAS_ID = 1520940547991273492
+CANAL_EVENTOS_ID = 1520940540093272065
+CANAL_ANUNCIOS_ID = 1520940538055102527
+
+# Segundo webhook: los hitos del calendario DEMRE también se publican en
+# #anuncios, con el mismo formato de contenedor que el resto de los avisos
+# del servidor. Si la variable no existe (por ejemplo en una prueba local),
+# el bot sigue funcionando y solo se salta esa publicación.
+ANUNCIOS_WEBHOOK_ENV = "DISCORD_WEBHOOK_URL_ANUNCIOS"
+HITO_ACCENT = 15548997  # rojo suave, el mismo del aviso fijo de #anuncios
+ENLACE_EVENTOS = (
+    f"https://discord.com/channels/1520940076614553650/{CANAL_EVENTOS_ID}"
+)
 
 # Reglas de anticipación por defecto si un evento no define "avisos_dias"
 DEFAULTS_POR_TIPO = {
@@ -393,16 +405,24 @@ def construir_mensaje(evento: dict, dias: int) -> dict:
     return fn(evento, dias)
 
 
-def enviar_webhook(embed: dict) -> None:
-    webhook_url = os.environ.get("DISCORD_WEBHOOK_URL")
+def url_webhook(url: str, con_componentes: bool = False) -> str:
+    """Los mensajes con Components V2 necesitan ?with_components=true."""
+    if not con_componentes or "with_components" in url:
+        return url
+    separador = "&" if "?" in url else "?"
+    return f"{url}{separador}with_components=true"
+
+
+def enviar_payload(payload: dict, variable: str, con_componentes: bool = False) -> None:
+    webhook_url = os.environ.get(variable)
     if not webhook_url:
-        print("ERROR: falta la variable de entorno DISCORD_WEBHOOK_URL", file=sys.stderr)
+        print(f"ERROR: falta la variable de entorno {variable}", file=sys.stderr)
         sys.exit(1)
 
-    payload = json.dumps({"embeds": [embed]}).encode("utf-8")
+    cuerpo = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
-        webhook_url,
-        data=payload,
+        url_webhook(webhook_url, con_componentes),
+        data=cuerpo,
         headers={
             "Content-Type": "application/json",
             # Discord/Cloudflare bloquea el User-Agent por defecto de urllib
@@ -421,6 +441,101 @@ def enviar_webhook(embed: dict) -> None:
     except urllib.error.HTTPError as e:
         print(f"ERROR al enviar a Discord: {e.code} {e.read()}", file=sys.stderr)
         raise
+
+
+def enviar_webhook(embed: dict) -> None:
+    enviar_payload({"embeds": [embed]}, "DISCORD_WEBHOOK_URL")
+
+
+# ---------- Hitos: aviso corto también en #anuncios ----------
+
+def es_hito(evento: dict) -> bool:
+    """¿Este evento merece además un aviso propio en #anuncios?
+
+    El campo "hito" de events.json manda siempre (true o false). Si no está,
+    se publican solos los dos días que no se pueden pasar por alto: la
+    publicación de puntajes y el cierre de las postulaciones. Cualquier otro
+    hito se marca a mano con "hito": true.
+    """
+    marca = evento.get("hito")
+    if marca is True:
+        return True
+    if marca is False:
+        return False
+
+    tipo = evento.get("tipo", "")
+    titulo = (evento.get("titulo") or "").lower().strip()
+    # Publicación de puntajes: "Resultados de Puntajes...". Las etapas de
+    # verificación de puntajes también mencionan la palabra, pero no son un
+    # hito: por eso se exige que el título empiece con "resultados".
+    if tipo == "resultados" and titulo.startswith("resultados") and "puntaje" in titulo:
+        return True
+    if tipo == "cierre_plazo" and "postulaci" in titulo:
+        return True
+    return False
+
+
+def contenedor_hito(evento: dict) -> dict:
+    """Contenedor Components V2, el mismo formato de los avisos del servidor."""
+    fecha_evento = date.fromisoformat(evento["fecha"])
+    dias = (fecha_evento - hoy()).days
+    if dias == 0:
+        cuenta = "Es hoy"
+    elif dias == 1:
+        cuenta = "Es mañana"
+    else:
+        cuenta = f"Faltan {dias} días"
+
+    emoji = EMOJI_TIPO.get(evento.get("tipo", "generico"), "📌")
+    detalle = [f"📅 **{fecha_larga(fecha_evento)}**"]
+    hora = (evento.get("hora") or "").strip()
+    if hora:
+        detalle[0] += f" · 🕐 {hora}"
+    detalle[0] += f" · {cuenta}"
+    notas = (evento.get("notas") or "").strip()
+    if notas:
+        detalle.append(notas)
+
+    bloques = [
+        {
+            "type": 10,
+            "content": (
+                f"## {emoji} {evento['titulo']}\n"
+                "Hito del calendario oficial DEMRE · Admisión 2027"
+            ),
+        },
+        {"type": 14, "divider": True, "spacing": 1},
+        {"type": 10, "content": "\n".join(detalle)},
+        {"type": 14, "divider": True, "spacing": 1},
+        {
+            "type": 10,
+            "content": (
+                f"La agenda completa está en [🗓️・eventos-paes]({ENLACE_EVENTOS}). "
+                "Si este hito te toca, revísalo con tiempo y no lo dejes para "
+                "el último día."
+            ),
+        },
+        {"type": 10, "content": "-# PAES X • Tu esfuerzo de hoy es tu cupo de mañana."},
+    ]
+
+    return {
+        "flags": 32768,  # Components V2
+        "components": [{"type": 17, "accent_color": HITO_ACCENT, "components": bloques}],
+        "allowed_mentions": {"parse": []},
+    }
+
+
+def enviar_hito_anuncios(evento: dict) -> bool:
+    """Publica el hito en #anuncios. Devuelve False si no hay webhook configurado."""
+    if not os.environ.get(ANUNCIOS_WEBHOOK_ENV):
+        print(
+            f"AVISO: falta {ANUNCIOS_WEBHOOK_ENV}; el hito no se publica en "
+            "#anuncios y se reintentará en la próxima corrida.",
+            file=sys.stderr,
+        )
+        return False
+    enviar_payload(contenedor_hito(evento), ANUNCIOS_WEBHOOK_ENV, con_componentes=True)
+    return True
 
 
 def cargar_json(path: str, default):
@@ -501,6 +616,18 @@ def main():
         # "ensayo en -7 días" después de la fecha del evento.
         if dias_restantes < 0:
             continue
+
+        # --- Hitos del calendario: además del aviso normal en #eventos-paes,
+        # se publican una sola vez en #anuncios. La clave "_anuncio" en
+        # sent_log.json evita que se repitan si el workflow corre varias
+        # veces el mismo día o se lanza a mano. ---
+        if es_hito(evento):
+            key_hito = f"{evento.get('id', evento['titulo'])}_anuncio"
+            if not log.get(key_hito):
+                print(f"Publicando hito en #anuncios: {key_hito}")
+                if enviar_hito_anuncios(evento):
+                    log[key_hito] = True
+                    enviados += 1
 
         # --- Anuncio inmediato: si este evento nunca se ha anunciado Y está
         # dentro de la ventana razonable (o se fuerza con "anuncio_inmediato"),

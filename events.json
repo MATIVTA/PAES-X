@@ -170,7 +170,8 @@
       "hora": "13:00",
       "link": "https://demre.cl/calendario",
       "modalidad": "Online",
-      "origen": "scraper_demre"
+      "origen": "scraper_demre",
+      "hito": true
     },
     {
       "id": "demre-auto-resultados-de-puntajes-paes-regular-hora-chile-continental-2027-01-04",
@@ -180,7 +181,8 @@
       "hora": "08:00",
       "link": "https://demre.cl/calendario",
       "modalidad": "Online",
-      "origen": "scraper_demre"
+      "origen": "scraper_demre",
+      "hito": true
     },
     {
       "id": "demre-auto-etapa-de-verificaci-n-de-puntajes-2027-01-02",
@@ -200,7 +202,8 @@
       "hora": "13:00",
       "link": "https://demre.cl/calendario",
       "modalidad": "Online",
-      "origen": "scraper_demre"
+      "origen": "scraper_demre",
+      "hito": true
     },
     {
       "id": "demre-auto-publicaci-n-oficial-instrucciones-de-matr-cula-2027-01-07",
@@ -220,7 +223,8 @@
       "hora": "12:00",
       "link": "https://demre.cl/calendario",
       "modalidad": "Online",
-      "origen": "scraper_demre"
+      "origen": "scraper_demre",
+      "hito": true
     },
     {
       "id": "demre-auto-verificaci-n-de-resultados-de-selecci-n-2027-01-16",
