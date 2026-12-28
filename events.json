@@ -192,7 +192,8 @@
       "hora": "09:00 - 17:00",
       "link": "https://demre.cl/calendario",
       "modalidad": "Online",
-      "origen": "scraper_demre"
+      "origen": "scraper_demre",
+      "retirado": true
     },
     {
       "id": "demre-auto-finaliza-etapa-de-postulaciones-hora-chile-continental-2027-01-07",
