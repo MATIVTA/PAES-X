@@ -39,6 +39,7 @@ except Exception:
 EVENTS_FILE = os.environ.get("EVENTS_FILE", "events.json")
 STATE_FILE = os.environ.get("TABLERO_STATE_FILE", "tablero_state.json")
 WEBHOOK = os.environ.get("DISCORD_WEBHOOK_TABLERO_URL", "").strip()
+ALERTAS_CANAL = os.environ.get("ALERTAS_CANAL_ID", "1521013457766322297").strip()
 DRY = os.environ.get("TABLERO_DRY_RUN") == "1"
 HOY_ENV = os.environ.get("TABLERO_HOY")  # solo para pruebas: YYYY-MM-DD
 
@@ -273,6 +274,27 @@ def base():
     return WEBHOOK.split("?")[0].rstrip("/")
 
 
+def avisar(texto: str) -> None:
+    """Avisa en el canal privado del staff que el tablero no pudo actualizarse."""
+    print(f"AVISO: {texto}", file=sys.stderr)
+    token = os.environ.get("DISCORD_TOKEN", "").strip()
+    if not token or not ALERTAS_CANAL:
+        print("AVISO: sin DISCORD_TOKEN o sin canal de alertas; queda solo en el log.", file=sys.stderr)
+        return
+    cuerpo = json.dumps({"content": texto[:1900], "allowed_mentions": {"parse": []}}).encode()
+    req = urllib.request.Request(
+        f"https://discord.com/api/v10/channels/{ALERTAS_CANAL}/messages",
+        data=cuerpo, method="POST",
+        headers={"Authorization": f"Bot {token}", "Content-Type": "application/json",
+                 "User-Agent": "paes-x-tablero"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            r.read()
+        print("Aviso enviado al canal del staff.")
+    except Exception as e:  # el error del tablero ya quedo en el log igual
+        print(f"AVISO: no se pudo mandar el aviso al staff: {e}", file=sys.stderr)
+
+
 def main():
     if not WEBHOOK and not DRY:
         print("AVISO: falta DISCORD_WEBHOOK_TABLERO_URL; el tablero no hace nada.")
@@ -281,8 +303,10 @@ def main():
     eventos = cargar(EVENTS_FILE, {}).get("eventos", [])
     lista = ensayos_validos(eventos, h.year)
     estado = cargar(STATE_FILE, {})
-    if estado.get("anio") != h.year:  # ano nuevo: mensaje nuevo; el del ano anterior queda de historial
-        estado = {"anio": h.year, "mensaje": None, "huella": None}
+    if estado.get("anio") != h.year:
+        # Cambio de ano: se sigue editando EL MISMO mensaje (un solo tablero,
+        # siempre en el mismo lugar). Solo se anota el ano nuevo.
+        estado["anio"] = h.year
     payload, archivos = armar(lista, h)
     out = os.environ.get("TABLERO_OUT_DIR")
     if out:
@@ -295,11 +319,13 @@ def main():
         return 0
     if estado.get("mensaje"):
         r = enviar("PATCH", f"{base()}/messages/{estado['mensaje']}?with_components=true", payload, archivos)
-        if r.get("_missing"):  # alguien borro el mensaje a mano: se publica de nuevo
-            estado["mensaje"] = enviar("POST", base() + "?wait=true&with_components=true", payload, archivos)["id"]
-            print("Mensaje no existia: publicado de nuevo.")
-        else:
-            print("Mensaje editado.")
+        if r.get("_missing"):
+            # El mensaje guardado ya no existe: NO se publica a ciegas.
+            avisar(f"⚠️ Tablero de ensayos: el mensaje guardado ({estado['mensaje']}) ya no existe, "
+                   "así que hoy no se actualizó nada. No publiqué uno nuevo para no duplicar el tablero. "
+                   "Si hay que republicarlo: borrar el id en tablero_state.json y correr el workflow a mano.")
+            return 1
+        print("Mensaje editado.")
     else:
         estado["mensaje"] = enviar("POST", base() + "?wait=true&with_components=true", payload, archivos)["id"]
         print("Mensaje publicado.")
