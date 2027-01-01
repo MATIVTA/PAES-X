@@ -389,6 +389,198 @@
       "link": "https://preuniversitario.uss.cl/ensayo-presencial",
       "origen": "scraper_universidades",
       "modalidad": "Presencial"
+    },
+    {
+      "id": "auto-ensayo-paes-uc-2027-07-24",
+      "tipo": "ensayo",
+      "titulo": "Ensayo PAES UC",
+      "fecha": "2027-07-24",
+      "hora": "07:30",
+      "link": "https://admision.uc.cl/informacion-para/futuro-estudiante-de-pregrado/ensayos-paes-uc/",
+      "origen": "scraper_universidades",
+      "link_inscripcion": "https://admision.uc.cl/informacion-para/futuro-estudiante-de-pregrado/ensayos-paes-uc/ensayo-paes-uc-inscripcion/",
+      "modalidad": "Presencial y online"
+    },
+    {
+      "id": "auto-ensayo-paes-uc-2027-08-01",
+      "tipo": "ensayo",
+      "titulo": "Ensayo PAES UC",
+      "fecha": "2027-08-01",
+      "hora": "07:30",
+      "link": "https://admision.uc.cl/informacion-para/futuro-estudiante-de-pregrado/ensayos-paes-uc/",
+      "origen": "scraper_universidades",
+      "link_inscripcion": "https://admision.uc.cl/informacion-para/futuro-estudiante-de-pregrado/ensayos-paes-uc/ensayo-paes-uc-inscripcion/",
+      "modalidad": "Presencial y online"
+    },
+    {
+      "id": "auto-ensayo-paes-uc-2027-08-06",
+      "tipo": "ensayo",
+      "titulo": "Ensayo PAES UC",
+      "fecha": "2027-08-06",
+      "hora": "07:30",
+      "link": "https://admision.uc.cl/informacion-para/futuro-estudiante-de-pregrado/ensayos-paes-uc/",
+      "origen": "scraper_universidades",
+      "link_inscripcion": "https://admision.uc.cl/informacion-para/futuro-estudiante-de-pregrado/ensayos-paes-uc/ensayo-paes-uc-inscripcion/",
+      "modalidad": "Presencial y online"
+    },
+    {
+      "id": "auto-ensayo-paes-uc-2027-08-07",
+      "tipo": "ensayo",
+      "titulo": "Ensayo PAES UC",
+      "fecha": "2027-08-07",
+      "hora": "07:30",
+      "link": "https://admision.uc.cl/informacion-para/futuro-estudiante-de-pregrado/ensayos-paes-uc/",
+      "origen": "scraper_universidades",
+      "link_inscripcion": "https://admision.uc.cl/informacion-para/futuro-estudiante-de-pregrado/ensayos-paes-uc/ensayo-paes-uc-inscripcion/",
+      "modalidad": "Presencial y online"
+    },
+    {
+      "id": "auto-ensayo-paes-universidad-aut-noma-2027-09-05",
+      "tipo": "ensayo",
+      "titulo": "Ensayo PAES Universidad Autónoma",
+      "fecha": "2027-09-05",
+      "hora": null,
+      "link": "https://admision.uautonoma.cl/ensayo-paes-gratuito/",
+      "origen": "scraper_universidades",
+      "modalidad": "Presencial"
+    },
+    {
+      "id": "auto-ensayo-paes-usm-2027-05-16",
+      "tipo": "ensayo",
+      "titulo": "Ensayo PAES USM",
+      "fecha": "2027-05-16",
+      "hora": null,
+      "link": "https://usm.cl/eventos/ensayo-paes/",
+      "origen": "scraper_universidades",
+      "link_inscripcion": "https://ensayo.usm.cl"
+    },
+    {
+      "id": "auto-ensayo-paes-usm-2027-08-01",
+      "tipo": "ensayo",
+      "titulo": "Ensayo PAES USM",
+      "fecha": "2027-08-01",
+      "hora": null,
+      "link": "https://usm.cl/eventos/ensayo-paes/",
+      "origen": "scraper_universidades",
+      "link_inscripcion": "https://ensayo.usm.cl"
+    },
+    {
+      "id": "auto-ensayo-paes-usm-2027-10-17",
+      "tipo": "ensayo",
+      "titulo": "Ensayo PAES USM",
+      "fecha": "2027-10-17",
+      "hora": null,
+      "link": "https://usm.cl/eventos/ensayo-paes/",
+      "origen": "scraper_universidades",
+      "link_inscripcion": "https://ensayo.usm.cl"
+    },
+    {
+      "id": "auto-ensayo-paes-universidad-san-sebasti-n-2027-11-25",
+      "tipo": "ensayo",
+      "titulo": "Ensayo PAES Universidad San Sebastián",
+      "fecha": "2027-11-25",
+      "hora": null,
+      "link": "https://preuniversitario.uss.cl/ensayo-presencial",
+      "origen": "scraper_universidades",
+      "modalidad": "Presencial"
+    },
+    {
+      "id": "auto-ensayo-paes-universidad-san-sebasti-n-2027-11-26",
+      "tipo": "ensayo",
+      "titulo": "Ensayo PAES Universidad San Sebastián",
+      "fecha": "2027-11-26",
+      "hora": null,
+      "link": "https://preuniversitario.uss.cl/ensayo-presencial",
+      "origen": "scraper_universidades",
+      "modalidad": "Presencial"
+    },
+    {
+      "id": "auto-ensayo-paes-universidad-san-sebasti-n-2027-11-27",
+      "tipo": "ensayo",
+      "titulo": "Ensayo PAES Universidad San Sebastián",
+      "fecha": "2027-11-27",
+      "hora": null,
+      "link": "https://preuniversitario.uss.cl/ensayo-presencial",
+      "origen": "scraper_universidades",
+      "modalidad": "Presencial"
+    },
+    {
+      "id": "auto-ensayo-paes-online-universidad-san-sebasti-n-2027-07-06",
+      "tipo": "ensayo",
+      "titulo": "Ensayo PAES online Universidad San Sebastián",
+      "fecha": "2027-07-06",
+      "hora": null,
+      "link": "https://preuniversitario.uss.cl/ensayo-online",
+      "origen": "scraper_universidades",
+      "modalidad": "Online"
+    },
+    {
+      "id": "auto-ensayo-paes-online-universidad-san-sebasti-n-2027-07-19",
+      "tipo": "ensayo",
+      "titulo": "Ensayo PAES online Universidad San Sebastián",
+      "fecha": "2027-07-19",
+      "hora": null,
+      "link": "https://preuniversitario.uss.cl/ensayo-online",
+      "origen": "scraper_universidades",
+      "modalidad": "Online"
+    },
+    {
+      "id": "auto-ensayo-masivo-paes-unab-pdv-2027-05-09",
+      "tipo": "ensayo",
+      "titulo": "Ensayo Masivo PAES UNAB + PDV",
+      "fecha": "2027-05-09",
+      "hora": "09:00",
+      "link": "https://explora.unab.cl/ensayo-masivo-paes-unab-pdv-2026-inscribete-aqui-y-preparate-con-un-ensayo-presencial-y-gratuito/",
+      "origen": "scraper_universidades",
+      "link_inscripcion": "https://unab.me/4so9YMR"
+    },
+    {
+      "id": "auto-ensayo-paes-udec-2027-09-26",
+      "tipo": "ensayo",
+      "titulo": "Ensayo PAES UdeC",
+      "fecha": "2027-09-26",
+      "hora": "09:00",
+      "link": "https://admision.udec.cl/ensayo-paes-udec/",
+      "origen": "scraper_universidades"
+    },
+    {
+      "id": "auto-ensayo-paes-udec-2027-09-27",
+      "tipo": "ensayo",
+      "titulo": "Ensayo PAES UdeC",
+      "fecha": "2027-09-27",
+      "hora": "09:00",
+      "link": "https://admision.udec.cl/ensayo-paes-udec/",
+      "origen": "scraper_universidades"
+    },
+    {
+      "id": "auto-ensayo-paes-udp-2027-11-07",
+      "tipo": "ensayo",
+      "titulo": "Ensayo PAES UDP",
+      "fecha": "2027-11-07",
+      "hora": "08:30",
+      "link": "https://admision.udp.cl/preparate-y-simula-con-el-ensayo-paes-udp-2026/",
+      "origen": "scraper_universidades",
+      "link_inscripcion": "https://udp.my.salesforce-sites.com/admisioninscripcion?Actividad=EnsayoPSU"
+    },
+    {
+      "id": "auto-ensayo-paes-primavera-ugm-2027-09-26",
+      "tipo": "ensayo",
+      "titulo": "Ensayo PAES Primavera UGM",
+      "fecha": "2027-09-26",
+      "hora": "09:00",
+      "link": "https://admision.ugm.cl/26-09-0900-hrs-ensayo-paes-primavera-2026-inscribete-gratis-y-preparate-en-la-ugm/",
+      "origen": "scraper_universidades",
+      "link_inscripcion": "https://forms.cloud.microsoft/r/K5saMqj7Jn"
+    },
+    {
+      "id": "auto-ensayo-paes-presencial-gratuito-experiencia-paes-2026-2027-11-28",
+      "tipo": "ensayo",
+      "titulo": "Ensayo PAES Presencial Gratuito | Experiencia PAES 2026",
+      "fecha": "2027-11-28",
+      "hora": "09:30",
+      "link": "https://www.preupdv.cl/blogs/realiza-gratis-un-nuevo-ensayo-paes-con-preuniversitario-pedro-de-valdivia-2",
+      "origen": "scraper_universidades",
+      "modalidad": "Presencial"
     }
   ]
 }
