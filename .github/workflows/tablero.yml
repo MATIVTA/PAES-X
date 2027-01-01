@@ -19,6 +19,8 @@ jobs:
       - name: Actualizar tablero
         env:
           DISCORD_WEBHOOK_TABLERO_URL: ${{ secrets.DISCORD_WEBHOOK_TABLERO_URL }}
+          DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
+          ALERTAS_CANAL_ID: "1521013457766322297"
         run: |
           pip install pillow
           python3 tablero.py
