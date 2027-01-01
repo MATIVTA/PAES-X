@@ -295,6 +295,29 @@ def avisar(texto: str) -> None:
         print(f"AVISO: no se pudo mandar el aviso al staff: {e}", file=sys.stderr)
 
 
+def borrar(mensaje_id: str) -> bool:
+    """Borra un mensaje publicado por este webhook. True si quedo borrado."""
+    if DRY:
+        print(f"[dry-run] DELETE mensaje {mensaje_id}")
+        return True
+    req = urllib.request.Request(f"{base()}/messages/{mensaje_id}", method="DELETE",
+                                 headers={"User-Agent": "paes-x-tablero"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            r.read()
+        print(f"Tablero anterior borrado ({mensaje_id}).")
+        return True
+    except urllib.error.HTTPError as e:
+        if e.code == 404:  # ya no existia: cuenta como hecho
+            print(f"El tablero anterior ({mensaje_id}) ya no existia.")
+            return True
+        print(f"ERROR al borrar el tablero anterior ({mensaje_id}): {e.code} {e.read()[:200]!r}", file=sys.stderr)
+        return False
+    except Exception as e:
+        print(f"ERROR al borrar el tablero anterior ({mensaje_id}): {e}", file=sys.stderr)
+        return False
+
+
 def main():
     if not WEBHOOK and not DRY:
         print("AVISO: falta DISCORD_WEBHOOK_TABLERO_URL; el tablero no hace nada.")
@@ -304,9 +327,13 @@ def main():
     lista = ensayos_validos(eventos, h.year)
     estado = cargar(STATE_FILE, {})
     if estado.get("anio") != h.year:
-        # Cambio de ano: se sigue editando EL MISMO mensaje (un solo tablero,
-        # siempre en el mismo lugar). Solo se anota el ano nuevo.
-        estado["anio"] = h.year
+        # Un tablero por ano: se publica el del ano nuevo y se borra el anterior,
+        # para que no quede un tablero muerto arriba del nuevo.
+        anterior = estado.get("mensaje")
+        if anterior and not borrar(anterior):
+            avisar(f"⚠️ Tablero de ensayos: no pude borrar el tablero del año {estado.get('anio')} "
+                   f"({anterior}). Publiqué el nuevo igual; ese mensaje viejo hay que borrarlo a mano.")
+        estado = {"anio": h.year, "mensaje": None, "huella": None}
     payload, archivos = armar(lista, h)
     out = os.environ.get("TABLERO_OUT_DIR")
     if out:
